@@ -26,9 +26,43 @@ struct ContentView: View {
                     .allowsHitTesting(store.pane == .telegram)
                 paneContent
             }
+            .overlay(paneCloseButton, alignment: .topTrailing)
+            .overlay(sidebarShowButton, alignment: .topLeading)
             .frame(minWidth: 560)
         }
         .frame(minWidth: 700, minHeight: 500)
+    }
+
+    /// X: zavrie AI súhrn, návrhy, nastavenia alebo webový panel a vráti sa do schránky.
+    @ViewBuilder private var paneCloseButton: some View {
+        if store.pane != .inbox {
+            Button(action: { store.pane = .inbox }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.gray.opacity(0.18)))
+            }
+            .buttonStyle(PlainButtonStyle())
+            .help("Zavrieť a vrátiť sa do schránky (Esc)")
+            .keyboardShortcut(.cancelAction)
+            .padding(10)
+        }
+    }
+
+    /// Keď je bočný panel skrytý, mimo schránky ho ukáže toto tlačidlo.
+    @ViewBuilder private var sidebarShowButton: some View {
+        if !store.sidebarVisible && store.pane != .inbox {
+            Button(action: { store.sidebarVisible = true }) {
+                Image(systemName: "sidebar.left")
+                    .foregroundColor(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.gray.opacity(0.18)))
+            }
+            .buttonStyle(PlainButtonStyle())
+            .help("Zobraziť bočný panel (⌃⌘S)")
+            .padding(10)
+        }
     }
 
     @ViewBuilder
