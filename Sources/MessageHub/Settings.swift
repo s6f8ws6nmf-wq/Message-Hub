@@ -26,7 +26,8 @@ final class Settings: ObservableObject {
 
     private let d = UserDefaults.standard
 
-    @Published var groqKey: String { didSet { d.set(groqKey, forKey: "groqKey") } }
+    /// Groq kľúč je v Kľúčenke macOS (nie v nastaveniach, nie v kóde).
+    @Published var groqKey: String { didSet { Keychain.set(groqKey, for: "groqAPIKey") } }
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
     @Published var template: String { didSet { d.set(template, forKey: "template") } }
     @Published var allowList: String { didSet { d.set(allowList, forKey: "allowList") } }
@@ -48,7 +49,12 @@ final class Settings: ObservableObject {
 
     private init() {
         let d = UserDefaults.standard
-        let savedKey = d.string(forKey: "groqKey") ?? ""
+        var savedKey = Keychain.get("groqAPIKey") ?? ""
+        if savedKey.trimmed.isEmpty, let old = d.string(forKey: "groqKey"), !old.trimmed.isEmpty {
+            savedKey = old                          // presun zo starej verzie
+            Keychain.set(old, for: "groqAPIKey")
+        }
+        d.removeObject(forKey: "groqKey")
         groqKey = savedKey.trimmed.isEmpty ? Config.groqAPIKey : savedKey
         model = d.string(forKey: "model") ?? Config.defaultModel
         template = d.string(forKey: "template") ?? Settings.defaultTemplate
