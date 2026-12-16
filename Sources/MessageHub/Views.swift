@@ -12,9 +12,9 @@ struct ContentView: View {
     var body: some View {
         HStack(spacing: 0) {
             if store.sidebarVisible {
-                SidebarView()
+                SidebarView(compact: sideW < 130)
                     .frame(width: sideW)
-                DragDivider(width: $sideW, minW: 170, maxW: 380, key: "sidebarWidth")
+                DragDivider(width: $sideW, minW: 60, maxW: 380, key: "sidebarWidth")
             }
             ZStack {
                 // Webové kanály zostávajú stále načítané (kvôli notifikáciám a badge)
@@ -132,6 +132,7 @@ struct WebHostView: NSViewRepresentable {
 // MARK: - Bočný panel
 
 struct SidebarView: View {
+    var compact: Bool = false
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
 
@@ -140,103 +141,157 @@ struct SidebarView: View {
     @State private var dragging: Channel?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Message Hub")
-                .font(.title2).bold()
-                .padding(.horizontal, 8).padding(.bottom, 6)
+        VStack(alignment: compact ? .center : .leading, spacing: 4) {
+            if !compact {
+                Text("Message Hub")
+                    .font(.title2).bold()
+                    .padding(.horizontal, 8).padding(.bottom, 6)
+            }
             actionButton("AI prehľad správ", "sparkles", .purple, 0) { store.pane = .summary }
             actionButton("Návrhy odpovedí", "text.bubble", .blue, store.drafts.count) { store.pane = .activity }
             Divider().padding(.vertical, 6)
             ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-            channelRow(title: "Všetky správy", symbol: "tray.full.fill", color: .accentColor, count: store.totalUnread, tag: "all", web: nil)
-            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expanded = $0; UserDefaults.standard.set($0, forKey: "channelsExpanded") })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(visible) { ch in
-                        channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
-                                   tag: ch.rawValue, web: store.paneFor(ch))
-                            .opacity(dragging == ch ? 0.4 : 1)
-                            .onDrag {
-                                dragging = ch
-                                return NSItemProvider(object: ch.rawValue as NSString)
-                            }
-                            .onDrop(of: ["public.utf8-plain-text", "public.plain-text"],
-                                    delegate: ChannelDropDelegate(target: ch, visible: visible, dragging: $dragging))
+                VStack(alignment: compact ? .center : .leading, spacing: 4) {
+                    channelRow(title: "Všetky správy", symbol: "tray.full.fill", color: .accentColor, count: store.totalUnread, tag: "all", web: nil)
+                    if compact {
+                        channelList
+                    } else {
+                        DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expanded = $0; UserDefaults.standard.set($0, forKey: "channelsExpanded") })) {
+                            channelList
+                        } label: {
+                            Text("Kanály · poradie zmeníš ťahaním").font(.caption).foregroundColor(.secondary)
+                        }
+                        .padding(.leading, 4)
                     }
                 }
-                if settings.isEnabled(.imessage) {
-                    channelRow(title: "SMS", symbol: "text.bubble", color: .green, count: store.unreadSub("SMS;"), tag: "sms", web: nil)
-                    channelRow(title: "RCS", symbol: "ellipsis.bubble", color: Color(NSColor.systemTeal), count: store.unreadSub("RCS;"), tag: "rcs", web: nil)
-                }
-            } label: {
-                Text("Kanály · poradie zmeníš ťahaním").font(.caption).foregroundColor(.secondary)
             }
-            .padding(.leading, 4)
-            }
-            }
-            UpdateBanner()
+            if !compact { UpdateBanner() }
             item(.settings, "Nastavenia", "gearshape.fill")
         }
-        .padding(10)
+        .padding(compact ? 6 : 10)
         .frame(maxHeight: .infinity)
         .background(Color(NSColor.controlBackgroundColor))
     }
 
-    private func actionButton(_ title: String, _ symbol: String, _ color: Color, _ count: Int, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                Text(title).fontWeight(.medium)
-                Spacer()
-                if count > 0 {
-                    Text("\(count)").font(.caption).bold()
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Color.white.opacity(0.3)).clipShape(Capsule())
-                }
+    private var channelList: some View {
+        VStack(alignment: compact ? .center : .leading, spacing: 2) {
+            ForEach(visible) { ch in
+                channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
+                           tag: ch.rawValue, web: store.paneFor(ch))
+                    .opacity(dragging == ch ? 0.4 : 1)
+                    .onDrag {
+                        dragging = ch
+                        return NSItemProvider(object: ch.rawValue as NSString)
+                    }
+                    .onDrop(of: ["public.utf8-plain-text", "public.plain-text"],
+                            delegate: ChannelDropDelegate(target: ch, visible: visible, dragging: $dragging))
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
-            .contentShape(Rectangle())
+            if settings.isEnabled(.imessage) {
+                channelRow(title: "SMS", symbol: "text.bubble", color: .green, count: store.unreadSub("SMS;"), tag: "sms", web: nil)
+                channelRow(title: "RCS", symbol: "ellipsis.bubble", color: Color(NSColor.systemTeal), count: store.unreadSub("RCS;"), tag: "rcs", web: nil)
+            }
         }
-        .buttonStyle(PlainButtonStyle())
     }
 
-    private func channelRow(title: String, symbol: String, color: Color, count: Int, tag: String, web: Pane?) -> some View {
-        let on = store.pane == .inbox && store.channelFilter == tag
-        return HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundColor(on ? .white : color)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(on ? color : color.opacity(0.15)))
-            Text(title).fontWeight(on ? .semibold : .regular)
-            Spacer()
-            if let w = web {
-                Button(action: { store.pane = w }) { Image(systemName: "globe") }
-                    .buttonStyle(PlainButtonStyle())
-                    .foregroundColor(store.pane == w ? color : .secondary)
-                    .help("Otvoriť webovú verziu")
+    private func countBubble(_ n: Int) -> some View {
+        Text(n > 99 ? "99+" : "\(n)")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .background(Capsule().fill(Color.red))
+    }
+
+    private func actionButton(_ title: String, _ symbol: String, _ color: Color, _ count: Int, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if compact {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 36, height: 32)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
+                    if count > 0 { countBubble(count).offset(x: 4, y: -4) }
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                    Text(title).fontWeight(.medium)
+                    Spacer()
+                    if count > 0 {
+                        Text("\(count)").font(.caption).bold()
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Color.white.opacity(0.3)).clipShape(Capsule())
+                    }
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
+                .contentShape(Rectangle())
             }
-            if count > 0 { Badge(n: count) }
         }
-        .padding(.horizontal, 6).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? color.opacity(0.18) : Color.clear))
-        .contentShape(Rectangle())
-        .onTapGesture { store.channelFilter = tag; store.pane = .inbox }
+        .buttonStyle(PlainButtonStyle())
+        .help(title)
+    }
+
+    @ViewBuilder
+    private func channelRow(title: String, symbol: String, color: Color, count: Int, tag: String, web: Pane?) -> some View {
+        if compact {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: symbol)
+                    .foregroundColor(isOn(tag) ? .white : color)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(isOn(tag) ? color : color.opacity(0.15)))
+                if count > 0 { countBubble(count).offset(x: 6, y: -4) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+            .onTapGesture { store.channelFilter = tag; store.pane = .inbox }
+            .help(title)
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).foregroundColor(isOn(tag) ? .white : color)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(isOn(tag) ? color : color.opacity(0.15)))
+                Text(title).fontWeight(isOn(tag) ? .semibold : .regular)
+                Spacer()
+                if let w = web {
+                    Button(action: { store.pane = w }) { Image(systemName: "globe") }
+                        .buttonStyle(PlainButtonStyle())
+                        .foregroundColor(store.pane == w ? color : .secondary)
+                        .help("Otvoriť webovú verziu")
+                }
+                if count > 0 { Badge(n: count) }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isOn(tag) ? color.opacity(0.18) : Color.clear))
+            .contentShape(Rectangle())
+            .onTapGesture { store.channelFilter = tag; store.pane = .inbox }
+        }
+    }
+
+    private func isOn(_ tag: String) -> Bool {
+        return store.pane == .inbox && store.channelFilter == tag
     }
 
     private func item(_ p: Pane, _ title: String, _ symbol: String) -> some View {
         Button(action: { store.pane = p }) {
             HStack {
                 Image(systemName: symbol).frame(width: 20)
-                Text(title)
-                Spacer()
+                if !compact {
+                    Text(title)
+                    Spacer()
+                }
             }
+            .frame(maxWidth: compact ? .infinity : nil)
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(store.pane == p ? Color.accentColor.opacity(0.2) : Color.clear)
             .cornerRadius(6)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
+        .help(title)
     }
 }
 
@@ -813,13 +868,14 @@ struct DraftRow: View {
 // MARK: - Nastavenia
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case ai, replies, channels, mail, categories, threads, updates, permissions
+    case ai, replies, channels, appearance, mail, categories, threads, updates, permissions
     var id: String { rawValue }
     var title: String {
         switch self {
         case .ai: return "AI a kľúč"
         case .replies: return "Automatické odpovede"
         case .channels: return "Kanály a notifikácie"
+        case .appearance: return "Vzhľad"
         case .mail: return "E-mailové účty"
         case .categories: return "Kategórie kontaktov"
         case .threads: return "Vlákna podľa kontaktu"
@@ -832,6 +888,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .replies: return "arrowshape.turn.up.left.fill"
         case .channels: return "bubble.left.and.bubble.right.fill"
+        case .appearance: return "circle.lefthalf.filled"
         case .mail: return "envelope.fill"
         case .categories: return "tag.fill"
         case .threads: return "person.2.fill"
@@ -844,6 +901,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: return "Ktorá AI číta tvoje správy, píše návrhy odpovedí a robí prehľad. Kľúč je uložený v Kľúčenke macOS."
         case .replies: return "Kedy a ako smie AI odpovedať za teba. Nič sa neodošle bez tvojho súhlasu, pokiaľ nezapneš režim „Odpovedať automaticky“."
         case .channels: return "Ktoré aplikácie Hub zobrazuje a kedy ťa upozorní. Vypnutý kanál zmizne z menu aj z počtu neprečítaných."
+        case .appearance: return "Svetlý alebo tmavý režim a rozloženie okna."
         case .mail: return "Pošta, ktorú Hub číta a cez ktorú odpovedá. Môžeš pridať ľubovoľný počet účtov."
         case .categories: return "Zaraď kontakty do skupín (napr. Pracovné, Osobné). Každá skupina môže mať vlastné pravidlá pre AI a súkromie."
         case .threads: return "Spojí správy od toho istého človeka z rôznych aplikácií do jednej konverzácie."
@@ -935,6 +993,7 @@ struct SettingsView: View {
         case .ai: aiPage
         case .replies: repliesPage
         case .channels: channelsPage
+        case .appearance: appearancePage
         case .mail: MailAccountsBox()
         case .categories: CategoriesBox()
         case .threads: ThreadsBox()
@@ -1060,6 +1119,24 @@ struct SettingsView: View {
                     }
                     Text(mailTest).font(.caption).foregroundColor(.secondary)
                 }
+            }
+        }
+    }
+
+    private var appearancePage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingRow("Svetlý a tmavý režim appky. „Podľa systému“ sa riadi nastavením macOS (mení sa aj automaticky podľa dennej doby).") {
+                Picker("", selection: $s.appearance) {
+                    Text("Podľa systému").tag("system")
+                    Text("Svetlý").tag("light")
+                    Text("Tmavý").tag("dark")
+                }
+                .pickerStyle(SegmentedPickerStyle())
+                .labelsHidden()
+                .frame(width: 340)
+            }
+            SettingRow("Ľavý panel zúžiš ťahaním za jeho pravý okraj. Keď je dosť úzky, ukáže len ikony (názov zobrazí po nastavení myši nad ikonu). Celý sa skryje cez ⌃⌘S.") {
+                Text("Ťahaním zmeníš aj šírku zoznamu správ.").font(.callout)
             }
         }
     }

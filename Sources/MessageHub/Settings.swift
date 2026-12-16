@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 enum AutoMode: String, CaseIterable, Identifiable {
     case off, draft, auto
@@ -16,6 +17,14 @@ enum AutoMode: String, CaseIterable, Identifiable {
 
 final class Settings: ObservableObject {
     static let shared = Settings()
+
+    static func applyAppearance(_ mode: String) {
+        switch mode {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
 
     static let defaultTemplate = """
     Odpovedáš za mňa na správy. Píš v mojom mene (prvá osoba), prirodzene, priateľsky a stručne (1–3 vety).
@@ -45,6 +54,8 @@ final class Settings: ObservableObject {
     @Published var telegramEnabled: Bool { didSet { d.set(telegramEnabled, forKey: "telegramEnabled") } }
     @Published var imessageEnabled: Bool { didSet { d.set(imessageEnabled, forKey: "imessageEnabled") } }
     @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
+    /// Vzhľad appky: "system" / "light" / "dark"
+    @Published var appearance: String { didSet { d.set(appearance, forKey: "appearance"); Settings.applyAppearance(appearance) } }
     @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
     @Published var autoInstallUpdates: Bool { didSet { d.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
     @Published var modes: [String: String] { didSet { d.set(modes, forKey: "modes") } }
@@ -74,6 +85,7 @@ final class Settings: ObservableObject {
         appleMailEnabled = d.object(forKey: "appleMailEnabled") as? Bool ?? false
         telegramEnabled = d.object(forKey: "telegramEnabled") as? Bool ?? true
         imessageEnabled = d.object(forKey: "imessageEnabled") as? Bool ?? true
+        appearance = d.string(forKey: "appearance") ?? "system"
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
         autoInstallUpdates = d.object(forKey: "autoInstallUpdates") as? Bool ?? true
         modes = d.dictionary(forKey: "modes") as? [String: String] ?? [:]

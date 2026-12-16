@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        Settings.applyAppearance(Settings.shared.appearance)
 
         let hosting = NSHostingView(rootView: ContentView())
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
