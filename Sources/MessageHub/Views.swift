@@ -170,33 +170,91 @@ struct Badge: View {
 struct InboxView: View {
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
+    @ObservedObject var cats = CategoryStore.shared
     @State private var filter = "all"
+    @State private var catFilter = "all"
     @State private var onlyNeeds = true
+    @State private var query = ""
 
     var filtered: [Conversation] {
         return store.all.filter { c in
-            (filter == "all" || c.channel.rawValue == filter) && (!onlyNeeds || c.needsReply)
+            if filter != "all" && c.channel.rawValue != filter { return false }
+            if onlyNeeds && !c.needsReply { return false }
+            let q = query.trimmed.lowercased()
+            if !q.isEmpty {
+                if cats.isConcealed(c) { return false }
+                let hay = (c.title + " " + c.lastText + " " + (c.subject ?? "") + " " + c.accountLabel).lowercased()
+                if !hay.contains(q) { return false }
+            }
+            if catFilter == "all" { return true }
+            let cid = cats.category(for: c)?.id ?? "none"
+            return cid == catFilter
         }
+    }
+
+    private var toolbarRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                TextField("Hľadať v správach", text: $query)
+                    .textFieldStyle(PlainTextFieldStyle())
+                if !query.isEmpty {
+                    Button(action: { query = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                        .buttonStyle(PlainButtonStyle())
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(Color.gray.opacity(0.12))
+            .cornerRadius(9)
+            if cats.hasLockedCategory {
+                Button(action: { cats.unlocked ? cats.lock() : cats.unlock() }) {
+                    Image(systemName: cats.unlocked ? "lock.open" : "lock")
+                }.buttonStyle(PlainButtonStyle()).help(cats.unlocked ? "Zamknúť súkromné" : "Odomknúť súkromné")
+            }
+            Button(action: { store.refreshAll() }) { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(PlainButtonStyle()).help("Obnoviť")
+        }
+        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+    }
+
+    private var chipsRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    FilterChip(title: "Všetko", symbol: "tray.full", color: .accentColor, count: store.totalUnread,
+                               on: filter == "all") { filter = "all" }
+                    ForEach(Channel.allCases.filter { settings.isEnabled($0) }) { ch in
+                        FilterChip(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
+                                   on: filter == ch.rawValue) { filter = filter == ch.rawValue ? "all" : ch.rawValue }
+                    }
+                }.padding(.horizontal, 12)
+            }
+            HStack(spacing: 8) {
+                catPicker
+                Toggle("Len čakajúce na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle()).font(.caption)
+                Spacer()
+                if !store.hidden.isEmpty {
+                    Button("Skryté (\(store.hidden.count))") { store.restoreHidden() }.font(.caption)
+                }
+            }.padding(.horizontal, 12).padding(.bottom, 8)
+        }
+    }
+
+    private var catPicker: some View {
+        Picker("", selection: $catFilter) {
+            Text("Všetky kategórie").tag("all")
+            ForEach(cats.categories) { c in Text(c.name).tag(c.id) }
+            Text("Bez kategórie").tag("none")
+        }
+        .labelsHidden()
+        .frame(width: 140)
     }
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                HStack {
-                    Picker("", selection: $filter) {
-                        Text("Všetky kanály").tag("all")
-                        ForEach(Channel.allCases.filter { settings.isEnabled($0) }) { c in Text(c.title).tag(c.rawValue) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 150)
-                    Toggle("Čakajú na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle())
-                    Spacer()
-                    if !store.hidden.isEmpty {
-                        Button("Zobraziť skryté (\(store.hidden.count))") { store.restoreHidden() }
-                    }
-                    Button(action: { store.refreshAll() }) { Image(systemName: "arrow.clockwise") }
-                        .help("Obnoviť")
-                }.padding(10)
+                toolbarRow
+                chipsRow
                 if let e = store.imessageError {
                     Text(e).font(.caption).foregroundColor(.orange).padding(.horizontal, 10).padding(.bottom, 6)
                 }
@@ -215,16 +273,18 @@ struct InboxView: View {
                     Text("Žiadne správy 🎉").foregroundColor(.secondary)
                     Spacer()
                 } else {
-                    List {
+                    ScrollView {
+                      LazyVStack(spacing: 4) {
                         ForEach(filtered) { c in
                             ConversationRow(c: c, selected: store.selectedID == c.id)
                                 .contentShape(Rectangle())
                                 .onTapGesture { store.selectedID = c.id }
                         }
+                      }.padding(8)
                     }
                 }
             }
-            .frame(width: 350)
+            .frame(width: 420)
             Divider()
             if let sel = store.selectedID, let c = store.all.first(where: { $0.id == sel }) {
                 ConversationDetail(conv: c).id(c.id)
@@ -242,38 +302,53 @@ struct InboxView: View {
 struct ConversationRow: View {
     let c: Conversation
     let selected: Bool
+    @ObservedObject var cats = CategoryStore.shared
     var isNew: Bool { return c.unread > 0 }
+    var concealed: Bool { return cats.isConcealed(c) }
+    var shownTitle: String {
+        if concealed, let cat = cats.category(for: c) { return "🔒 " + cat.name }
+        return c.title
+    }
+    var shownText: String {
+        if concealed { return "Skrytá správa" }
+        return (c.lastFromMe ? "Ty: " : "") + c.lastText
+    }
     var caption: String {
         var s: String = c.channel.title
+        if c.channel == .imessage {
+            if c.key.hasPrefix("SMS;") { s = "SMS" } else if c.key.hasPrefix("RCS;") { s = "RCS" }
+        }
+        if let cat = cats.category(for: c), !concealed { s += " · " + cat.name }
         if !c.accountLabel.isEmpty { s += " · " + c.accountLabel }
         if c.isGroup { s += " · skupina" }
         return s
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Rectangle().fill(isNew ? c.channel.color : Color.clear).frame(width: 4)
-            Image(systemName: c.channel.symbol)
-                .foregroundColor(isNew ? Color.white : Color.secondary)
-                .frame(width: 26, height: 26)
-                .background(isNew ? c.channel.color : Color.gray.opacity(0.18))
-                .clipShape(Circle())
-                .padding(.top, 2)
+        HStack(alignment: .top, spacing: 10) {
+            Avatar(title: concealed ? "🔒" : c.title, channel: c.channel, active: isNew)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(c.title).font(.headline).fontWeight(isNew ? .bold : .regular).lineLimit(1)
+                    Text(shownTitle).font(.headline).fontWeight(isNew ? .bold : .regular).lineLimit(1)
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
                 Text(caption)
                     .font(.caption).foregroundColor(isNew ? c.channel.color : Color.secondary)
-                Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
+                Text(shownText)
                     .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
             }
             if c.unread > 0 { Badge(n: c.unread) }
         }
-        .padding(.vertical, 4)
-        .background(isNew ? c.channel.color.opacity(selected ? 0.25 : 0.10) : (selected ? Color.gray.opacity(0.18) : Color.clear))
+        .padding(.vertical, 8).padding(.horizontal, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isNew ? c.channel.color.opacity(selected ? 0.22 : 0.09) : (selected ? Color.gray.opacity(0.16) : Color.clear))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(selected ? c.channel.color.opacity(0.6) : Color.clear, lineWidth: 1)
+        )
         .contextMenu {
             Button("Skryť z Hubu") { HubStore.shared.hide(c) }
             if c.key.hasPrefix("imap:") { Button("Zmazať e-mail zo servera…") { Self.confirmDelete(c) } }
@@ -301,6 +376,7 @@ struct ConversationRow: View {
 struct ConversationDetail: View {
     let conv: Conversation
     @ObservedObject var store = HubStore.shared
+    @ObservedObject var cats = CategoryStore.shared
     @State private var text = ""
     @State private var busy = false
     @State private var suggesting = false
@@ -316,11 +392,15 @@ struct ConversationDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            messages
-            Divider()
-            composer
+            if cats.isConcealed(conv) {
+                LockedView(category: cats.category(for: conv)?.name ?? "")
+            } else {
+                header
+                Divider()
+                messages
+                Divider()
+                composer
+            }
         }
     }
 
@@ -337,6 +417,7 @@ struct ConversationDetail: View {
                         .font(.caption).foregroundColor(conv.channel.color)
                 }
                 Spacer()
+                CategoryMenu(conv: conv)
                 Button("Skryť") { store.hide(conv) }
                     .help("Skryje konverzáciu z Hubu (v pôvodnej appke ostáva). Po novej správe sa vráti.")
                 if conv.key.hasPrefix("imap:") {
@@ -705,7 +786,10 @@ struct SettingsView: View {
                     }.padding(6)
                 }
 
-                MailAccountsBox()
+                Group {
+                    CategoriesBox()
+                    MailAccountsBox()
+                }
 
                 UpdateBox()
 
@@ -892,5 +976,67 @@ struct AddMailAccountForm: View {
         Settings.shared.mailEnabled = true
         HubStore.shared.refreshMail()
         done()
+    }
+}
+
+// MARK: - Moderné prvky
+
+struct FilterChip: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    let count: Int
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .medium))
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(on ? Color.white.opacity(0.3) : color.opacity(0.2))
+                        .clipShape(Capsule())
+                }
+            }
+            .foregroundColor(on ? .white : color)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(on ? color : color.opacity(0.10)))
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+/// Kruh s iniciálami kontaktu a malou ikonou kanála.
+struct Avatar: View {
+    let title: String
+    let channel: Channel
+    let active: Bool
+
+    private var initials: String {
+        if title == "🔒" { return title }
+        let parts = title.split(separator: " ").prefix(2)
+        let s = parts.compactMap { $0.first }.map { String($0) }.joined().uppercased()
+        return s.isEmpty ? "?" : s
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Text(initials)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(active ? .white : .primary)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(active ? channel.color : Color.gray.opacity(0.2)))
+            Image(systemName: channel.symbol)
+                .font(.system(size: 8, weight: .bold))
+                .foregroundColor(.white)
+                .frame(width: 16, height: 16)
+                .background(Circle().fill(channel.color))
+                .overlay(Circle().stroke(Color(NSColor.windowBackgroundColor), lineWidth: 2))
+                .offset(x: 3, y: 3)
+        }
     }
 }

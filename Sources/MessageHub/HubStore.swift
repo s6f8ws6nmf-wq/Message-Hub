@@ -370,7 +370,13 @@ final class HubStore: ObservableObject {
         let k = c.id + "#" + c.lastKey
         if handled.contains(k) { return }
         handled.insert(k)
-        if !c.channel.isWeb { notify(title: c.title, body: c.lastText, channel: c.channel) }
+        if !c.channel.isWeb {
+            if let cat = CategoryStore.shared.category(for: c), cat.locked {
+                notify(title: "🔒 " + cat.name, body: "Nová správa", channel: c.channel)
+            } else {
+                notify(title: c.title, body: c.lastText, channel: c.channel)
+            }
+        }
         enqueueAuto(c)
     }
 
@@ -386,8 +392,13 @@ final class HubStore: ObservableObject {
         return list.count
     }
 
+    /// Režim AI odpovedí: kategória kontaktu má prednosť pred nastavením kanála.
+    func replyMode(_ c: Conversation) -> AutoMode {
+        return CategoryStore.shared.category(for: c)?.effectiveMode ?? settings.mode(c.channel)
+    }
+
     private func enqueueAuto(_ c: Conversation) {
-        let mode = settings.mode(c.channel)
+        let mode = replyMode(c)
         if mode == .off { return }
         if c.isGroup { record(.skipped, c, "Skupinový chat – preskočené."); return }
         if c.isBulk { record(.skipped, c, "Hromadný e-mail / newsletter – preskočené."); return }
@@ -460,7 +471,7 @@ final class HubStore: ObservableObject {
                             done()
                             return
                         }
-                        switch self.settings.mode(conv.channel) {
+                        switch self.replyMode(conv) {
                         case .off:
                             done()
                         case .draft:
@@ -588,7 +599,15 @@ final class HubStore: ObservableObject {
     // MARK: - Súhrn
 
     func runSummary() {
-        let list = Array(all.filter { $0.needsReply }.prefix(40))
+        let cats = CategoryStore.shared
+        let list = Array(all.filter { c in
+            guard c.needsReply else { return false }
+            if let cat = cats.category(for: c) {
+                if !cat.inSummary { return false }
+                if cat.locked && cats.isConcealed(c) { return false }
+            }
+            return true
+        }.prefix(40))
         if list.isEmpty {
             summary = SummaryResult(overview: "Nič nečaká na tvoju odpoveď. 🎉", items: [], date: Date())
             return

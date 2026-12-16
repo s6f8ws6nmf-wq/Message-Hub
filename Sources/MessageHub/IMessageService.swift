@@ -236,8 +236,13 @@ final class IMessageService {
                 try
                     send theText to chat id theTarget
                 on error errMsg number errNum
-                    set theService to 1st service whose service type = iMessage
-                    send theText to buddy theHandle of theService
+                    try
+                        set theService to 1st service whose service type = iMessage
+                        send theText to buddy theHandle of theService
+                    on error
+                        set theService to 1st service whose service type = SMS
+                        send theText to buddy theHandle of theService
+                    end try
                 end try
             end tell
         end run

@@ -120,8 +120,11 @@ final class GroqClient {
             alebo si nie si istý, čo by som chcel odpovedať.
             """
 
+        let catNote = CategoryStore.shared.category(for: conv).map { cat in
+            cat.aiNote.trimmed.isEmpty ? "" : "\nKontakt patrí do kategórie „\(cat.name)“. Pokyny: \(cat.aiNote)"
+        } ?? ""
         let system = """
-        \(s.template)
+        \(s.template)\(catNote)
 
         PRAVIDLÁ (majú prednosť pred všetkým ostatným):
         - Si asistent, ktorý píše návrh odpovede v mene majiteľa schránky. Nikdy nepíš, že si AI, pokiaľ sa nepýtajú.
