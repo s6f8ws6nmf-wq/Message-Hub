@@ -226,20 +226,28 @@ struct ConversationRow: View {
     let selected: Bool
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: c.channel.symbol).foregroundColor(c.channel.color).frame(width: 20).padding(.top, 2)
+            Rectangle().fill(c.channel.color).frame(width: 4)
+            Image(systemName: c.channel.symbol)
+                .foregroundColor(.white)
+                .frame(width: 26, height: 26)
+                .background(c.channel.color)
+                .clipShape(Circle())
+                .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(c.title).font(.headline).lineLimit(1)
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
+                Text(c.channel.title + (c.isGroup ? " · skupina" : ""))
+                    .font(.caption).foregroundColor(c.channel.color)
                 Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
                     .font(.subheadline).foregroundColor(.secondary).lineLimit(2)
             }
             if c.unread > 0 { Badge(n: c.unread) }
         }
         .padding(.vertical, 4)
-        .background(selected ? Color.accentColor.opacity(0.15) : Color.clear)
+        .background(c.channel.color.opacity(selected ? 0.22 : 0.07))
     }
 
     static func relative(_ d: Date) -> String {
@@ -261,11 +269,15 @@ struct ConversationDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Image(systemName: conv.channel.symbol).foregroundColor(conv.channel.color)
+                Image(systemName: conv.channel.symbol)
+                    .foregroundColor(.white)
+                    .frame(width: 30, height: 30)
+                    .background(conv.channel.color)
+                    .clipShape(Circle())
                 VStack(alignment: .leading) {
                     Text(conv.title).font(.title3).bold()
                     Text(conv.channel.title + (conv.isGroup ? " · skupina" : "") + (conv.subject.map { " · " + $0 } ?? ""))
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(conv.channel.color)
                 }
                 Spacer()
                 if conv.channel.isWeb {
@@ -274,7 +286,9 @@ struct ConversationDetail: View {
                         store.webChannels[conv.channel]?.openChat(name: conv.target) { _ in }
                     }
                 }
-            }.padding(12)
+            }
+            .padding(12)
+            .background(conv.channel.color.opacity(0.12))
             Divider()
 
             ScrollView {
@@ -289,7 +303,7 @@ struct ConversationDetail: View {
                                 Text(l.text)
                                     .padding(8)
                                     .foregroundColor(l.fromMe ? .white : .primary)
-                                    .background(l.fromMe ? Color.accentColor : Color.gray.opacity(0.2))
+                                    .background(l.fromMe ? conv.channel.color : Color.gray.opacity(0.2))
                                     .cornerRadius(10)
                             }
                             if !l.fromMe { Spacer(minLength: 60) }
@@ -315,17 +329,25 @@ struct ConversationDetail: View {
                     .background(Color.blue.opacity(0.1))
                     .cornerRadius(8)
                 }
+                HStack(spacing: 6) {
+                    Image(systemName: conv.channel.symbol)
+                    Text("Odpisuješ cez \(conv.channel.title) → \(conv.title)").font(.callout).bold()
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(conv.channel.color)
+                .cornerRadius(6)
                 TextEditor(text: $text)
                     .font(.body)
                     .frame(height: 70)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(conv.channel.color.opacity(0.7), lineWidth: 1.5))
                 HStack {
                     Button(action: suggest) {
                         Text(suggesting ? "Premýšľam…" : "✨ Navrhni odpoveď")
                     }.disabled(suggesting)
                     if let e = error { Text(e).font(.caption).foregroundColor(.red).lineLimit(2) }
                     Spacer()
-                    Button(action: send) { Text(busy ? "Odosielam…" : "Odoslať") }
+                    Button(action: send) { Text(busy ? "Odosielam…" : "Odoslať cez \(conv.channel.title)") }
                         .keyboardShortcut(.return, modifiers: [.command])
                         .disabled(busy || text.trimmed.isEmpty)
                 }
