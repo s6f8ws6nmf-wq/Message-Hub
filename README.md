@@ -40,7 +40,7 @@ cd Message-Hub
 open "build/Message Hub.app"
 ```
 
-Výsledok je `build/Message Hub.app` – presuň ho do `/Applications`.
+Výsledok je `build/Message Hub.app` a inštalačný **`build/MessageHub-<verzia>.dmg`** (otvor ho a presuň appku do Aplikácií). Hotové DMG nájdeš aj v GitHub Releases.
 
 ## Prvé spustenie
 

@@ -18,7 +18,16 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 codesign --force --deep --sign - "$APP"
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Support/Info.plist)
-ditto -c -k --keepParent "$APP" "build/MessageHub-$VERSION.zip"
+ditto -c -k --keepParent "$APP" "build/MessageHub-$VERSION.zip"   # pre automatické aktualizácie
+
+# DMG s presunom do Aplikácií
+STAGE="build/dmg"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname "Message Hub" -srcfolder "$STAGE" -ov -format UDZO "build/MessageHub-$VERSION.dmg"
+rm -rf "$STAGE"
 
 echo ""
 echo "Hotovo: $APP"
