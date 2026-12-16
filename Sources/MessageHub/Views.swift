@@ -97,6 +97,7 @@ struct SidebarView: View {
     @ObservedObject var settings = Settings.shared
 
     private var visible: [Channel] { return store.channelOrder.filter { settings.isEnabled($0) } }
+    @State private var expanded: Bool = UserDefaults.standard.object(forKey: "channelsExpanded") as? Bool ?? true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -106,17 +107,25 @@ struct SidebarView: View {
             actionButton("AI prehľad správ", "sparkles", .purple, 0) { store.pane = .summary }
             actionButton("Návrhy odpovedí", "text.bubble", .blue, store.drafts.count) { store.pane = .activity }
             Divider().padding(.vertical, 6)
-            Text("SPRÁVY · poradie zmeníš ťahaním").font(.caption2).foregroundColor(.secondary).padding(.leading, 8)
             channelRow(title: "Všetky správy", symbol: "tray.full.fill", color: .accentColor, count: store.totalUnread, tag: "all", web: nil)
-            List {
-                ForEach(visible) { ch in
-                    channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
-                               tag: ch.rawValue, web: store.paneFor(ch))
+            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expanded = $0; UserDefaults.standard.set($0, forKey: "channelsExpanded") })) {
+                List {
+                    ForEach(visible) { ch in
+                        channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
+                                   tag: ch.rawValue, web: store.paneFor(ch))
+                    }
+                    .onMove { from, to in store.moveChannels(visible: visible, from: from, to: to) }
                 }
-                .onMove { from, to in store.moveChannels(visible: visible, from: from, to: to) }
+                .listStyle(SidebarListStyle())
+                .frame(height: CGFloat(visible.count) * 36 + 8)
+                if settings.isEnabled(.imessage) {
+                    channelRow(title: "SMS", symbol: "text.bubble", color: .green, count: store.unreadSub("SMS;"), tag: "sms", web: nil)
+                    channelRow(title: "RCS", symbol: "ellipsis.bubble", color: Color(NSColor.systemTeal), count: store.unreadSub("RCS;"), tag: "rcs", web: nil)
+                }
+            } label: {
+                Text("Kanály · poradie zmeníš ťahaním").font(.caption).foregroundColor(.secondary)
             }
-            .listStyle(SidebarListStyle())
-            .frame(height: CGFloat(visible.count) * 36 + 8)
+            .padding(.leading, 4)
             Spacer()
             UpdateBanner()
             item(.settings, "Nastavenia", "gearshape.fill")
@@ -209,7 +218,7 @@ struct InboxView: View {
 
     var filtered: [Conversation] {
         return store.all.filter { c in
-            if store.channelFilter != "all" && c.channel.rawValue != store.channelFilter { return false }
+            if !store.matchesFilter(c) { return false }
             if onlyNeeds && !c.needsReply { return false }
             let q = query.trimmed.lowercased()
             if !q.isEmpty {
@@ -251,7 +260,7 @@ struct InboxView: View {
     private var chipsRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(Channel(rawValue: store.channelFilter)?.title ?? "Všetky správy").font(.title3).bold()
+                Text(store.filterTitle).font(.title3).bold()
                 Spacer()
                 Button(action: { store.runSummary(); store.pane = .summary }) {
                     Label("Prehľad", systemImage: "sparkles")

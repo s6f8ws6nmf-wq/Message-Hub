@@ -21,6 +21,28 @@ final class HubStore: ObservableObject {
         return saved + Channel.allCases.filter { !saved.contains($0) }
     }()
 
+    func matchesFilter(_ c: Conversation) -> Bool {
+        switch channelFilter {
+        case "all": return true
+        case "sms": return c.channel == .imessage && c.key.hasPrefix("SMS;")
+        case "rcs": return c.channel == .imessage && c.key.hasPrefix("RCS;")
+        default: return c.channel.rawValue == channelFilter
+        }
+    }
+
+    var filterTitle: String {
+        switch channelFilter {
+        case "all": return "Všetky správy"
+        case "sms": return "SMS"
+        case "rcs": return "RCS"
+        default: return Channel(rawValue: channelFilter)?.title ?? "Správy"
+        }
+    }
+
+    func unreadSub(_ prefix: String) -> Int {
+        return imessage.filter { $0.key.hasPrefix(prefix) && !isHidden($0) }.reduce(0) { $0 + $1.unread }
+    }
+
     func moveChannels(visible: [Channel], from: IndexSet, to: Int) {
         var v = visible
         let moving = from.map { v[$0] }

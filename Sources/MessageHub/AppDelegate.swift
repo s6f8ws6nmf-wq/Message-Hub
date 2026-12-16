@@ -15,8 +15,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window.title = "Message Hub"
         window.contentView = hosting
         window.isReleasedWhenClosed = false
-        window.center()
-        window.setFrameAutosaveName("MessageHubMain")
+        window.titlebarAppearsTransparent = true
+        window.minSize = NSSize(width: 900, height: 560)
+        // Zapamätaná veľkosť a poloha okna
+        if let saved = UserDefaults.standard.string(forKey: "mainWindowFrame") {
+            let r = NSRectFromString(saved)
+            if r.width >= 600 && r.height >= 400 { window.setFrame(r, display: false) } else { window.center() }
+        } else {
+            window.center()
+        }
+        for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.willCloseNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                self?.saveFrame()
+            }
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
@@ -29,6 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     // Zatvorenie okna aplikáciu neukončí – beží ďalej na pozadí (badge, notifikácie, AI).
+    func saveFrame() {
+        guard let w = window else { return }
+        UserDefaults.standard.set(NSStringFromRect(w.frame), forKey: "mainWindowFrame")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { saveFrame() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { return false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
