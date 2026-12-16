@@ -17,6 +17,11 @@ if [ -n "$URL" ]; then
   ditto -x -k "$TMP/update.zip" "$TMP"
   NEW="$TMP/Message Hub.app"
 else
+  if ! command -v swiftc >/dev/null 2>&1 || ! xcode-select -p >/dev/null 2>&1; then
+    echo "Na GitHube zatiaľ nie je hotový balíček (release) a tento Mac nemá vývojárske nástroje na zostavenie."
+    echo "Zostav appku na hlavnom Macu (./build.sh) a nahraj build/MessageHub-*.zip do GitHub Releases, potom spusti tento príkaz znova."
+    exit 1
+  fi
   echo "Hotový release zatiaľ nie je – zostavujem zo zdrojového kódu (pár minút)…"
   git clone --depth 1 "https://github.com/$REPO.git" "$TMP/src"
   (cd "$TMP/src" && ./build.sh)
