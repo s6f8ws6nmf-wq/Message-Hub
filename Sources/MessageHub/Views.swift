@@ -243,6 +243,12 @@ struct ConversationRow: View {
     let c: Conversation
     let selected: Bool
     var isNew: Bool { return c.unread > 0 }
+    var caption: String {
+        var s: String = c.channel.title
+        if !c.accountLabel.isEmpty { s += " · " + c.accountLabel }
+        if c.isGroup { s += " · skupina" }
+        return s
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -259,7 +265,7 @@ struct ConversationRow: View {
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
-                Text(c.channel.title + (c.accountLabel.isEmpty ? "" : " · " + c.accountLabel) + (c.isGroup ? " · skupina" : ""))
+                Text(caption)
                     .font(.caption).foregroundColor(isNew ? c.channel.color : Color.secondary)
                 Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
                     .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
@@ -300,8 +306,25 @@ struct ConversationDetail: View {
     @State private var suggesting = false
     @State private var error: String?
 
+    private var subtitle: String {
+        var s: String = conv.channel.title
+        if !conv.accountLabel.isEmpty { s += " · " + conv.accountLabel }
+        if conv.isGroup { s += " · skupina" }
+        if let subj = conv.subject { s += " · " + subj }
+        return s
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            messages
+            Divider()
+            composer
+        }
+    }
+
+    private var header: some View {
             HStack {
                 Image(systemName: conv.channel.symbol)
                     .foregroundColor(.white)
@@ -310,7 +333,7 @@ struct ConversationDetail: View {
                     .clipShape(Circle())
                 VStack(alignment: .leading) {
                     Text(conv.title).font(.title3).bold()
-                    Text(conv.channel.title + (conv.accountLabel.isEmpty ? "" : " · " + conv.accountLabel) + (conv.isGroup ? " · skupina" : "") + (conv.subject.map { " · " + $0 } ?? ""))
+                    Text(subtitle)
                         .font(.caption).foregroundColor(conv.channel.color)
                 }
                 Spacer()
@@ -329,8 +352,9 @@ struct ConversationDetail: View {
             }
             .padding(12)
             .background(conv.channel.color.opacity(0.12))
-            Divider()
+    }
 
+    private var messages: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(conv.lines.enumerated()), id: \.offset) { _, l in
@@ -355,8 +379,9 @@ struct ConversationDetail: View {
                     }
                 }.padding(12)
             }
+    }
 
-            Divider()
+    private var composer: some View {
             VStack(alignment: .leading, spacing: 6) {
                 if let d = store.draft(for: conv.id) {
                     HStack(alignment: .top) {
@@ -392,7 +417,6 @@ struct ConversationDetail: View {
                         .disabled(busy || text.trimmed.isEmpty)
                 }
             }.padding(12)
-        }
     }
 
     private func suggest() {
