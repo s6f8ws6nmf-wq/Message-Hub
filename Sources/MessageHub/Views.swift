@@ -55,7 +55,7 @@ struct DisabledView: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("\(name) je vypnutý").font(.title3)
-            Text("Zapni ho v menu Kanály alebo v Nastaveniach.").foregroundColor(.secondary)
+            Text("Zapni ho v Nastaveniach → Kanály a notifikácie.").foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(NSColor.windowBackgroundColor))
@@ -636,7 +636,7 @@ struct SettingsView: View {
 
                 GroupBox(label: Text("Kanály a notifikácie").font(.headline)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Ktoré aplikácie sa majú zobrazovať (platí hneď; to isté nájdeš v menu Kanály hore):")
+                        Text("Ktoré aplikácie sa majú zobrazovať (platí hneď, bez reštartu):")
                             .font(.caption).foregroundColor(.secondary)
                         ForEach(Channel.allCases) { ch in
                             Toggle(isOn: Binding(get: { s.isEnabled(ch) }, set: { HubStore.shared.setEnabled(ch, $0) })) {
