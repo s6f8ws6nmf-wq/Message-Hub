@@ -98,6 +98,7 @@ struct SidebarView: View {
 
     private var visible: [Channel] { return store.channelOrder.filter { settings.isEnabled($0) } }
     @State private var expanded: Bool = UserDefaults.standard.object(forKey: "channelsExpanded") as? Bool ?? true
+    @State private var dragging: Channel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -107,17 +108,23 @@ struct SidebarView: View {
             actionButton("AI prehľad správ", "sparkles", .purple, 0) { store.pane = .summary }
             actionButton("Návrhy odpovedí", "text.bubble", .blue, store.drafts.count) { store.pane = .activity }
             Divider().padding(.vertical, 6)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
             channelRow(title: "Všetky správy", symbol: "tray.full.fill", color: .accentColor, count: store.totalUnread, tag: "all", web: nil)
             DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { expanded = $0; UserDefaults.standard.set($0, forKey: "channelsExpanded") })) {
-                List {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(visible) { ch in
                         channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
                                    tag: ch.rawValue, web: store.paneFor(ch))
+                            .opacity(dragging == ch ? 0.4 : 1)
+                            .onDrag {
+                                dragging = ch
+                                return NSItemProvider(object: ch.rawValue as NSString)
+                            }
+                            .onDrop(of: ["public.utf8-plain-text", "public.plain-text"],
+                                    delegate: ChannelDropDelegate(target: ch, visible: visible, dragging: $dragging))
                     }
-                    .onMove { from, to in store.moveChannels(visible: visible, from: from, to: to) }
                 }
-                .listStyle(SidebarListStyle())
-                .frame(height: CGFloat(visible.count) * 36 + 8)
                 if settings.isEnabled(.imessage) {
                     channelRow(title: "SMS", symbol: "text.bubble", color: .green, count: store.unreadSub("SMS;"), tag: "sms", web: nil)
                     channelRow(title: "RCS", symbol: "ellipsis.bubble", color: Color(NSColor.systemTeal), count: store.unreadSub("RCS;"), tag: "rcs", web: nil)
@@ -126,7 +133,8 @@ struct SidebarView: View {
                 Text("Kanály · poradie zmeníš ťahaním").font(.caption).foregroundColor(.secondary)
             }
             .padding(.leading, 4)
-            Spacer()
+            }
+            }
             UpdateBanner()
             item(.settings, "Nastavenia", "gearshape.fill")
         }
@@ -1397,5 +1405,27 @@ struct AIProviderRow: View {
             }.frame(width: 240)
             TextField("Adresa API", text: $s.aiBaseURL)
         }
+    }
+}
+
+/// Presúvanie kanálov v ľavom menu ťahaním.
+struct ChannelDropDelegate: DropDelegate {
+    let target: Channel
+    let visible: [Channel]
+    @Binding var dragging: Channel?
+
+    func dropEntered(info: DropInfo) {
+        guard let d = dragging, d != target,
+              let from = visible.firstIndex(of: d), let to = visible.firstIndex(of: target) else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            HubStore.shared.moveChannels(visible: visible, from: IndexSet(integer: from), to: to > from ? to + 1 : to)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { return DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
     }
 }
