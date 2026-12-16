@@ -38,6 +38,8 @@ final class Settings: ObservableObject {
     @Published var pollSeconds: Int { didSet { d.set(pollSeconds, forKey: "pollSeconds") } }
     @Published var whatsappEnabled: Bool { didSet { d.set(whatsappEnabled, forKey: "whatsappEnabled") } }
     @Published var messengerEnabled: Bool { didSet { d.set(messengerEnabled, forKey: "messengerEnabled") } }
+    @Published var telegramEnabled: Bool { didSet { d.set(telegramEnabled, forKey: "telegramEnabled") } }
+    @Published var imessageEnabled: Bool { didSet { d.set(imessageEnabled, forKey: "imessageEnabled") } }
     @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
     @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
     @Published var autoInstallUpdates: Bool { didSet { d.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
@@ -58,10 +60,32 @@ final class Settings: ObservableObject {
         pollSeconds = d.object(forKey: "pollSeconds") as? Int ?? 10
         whatsappEnabled = d.object(forKey: "whatsappEnabled") as? Bool ?? true
         messengerEnabled = d.object(forKey: "messengerEnabled") as? Bool ?? true
-        mailEnabled = d.object(forKey: "mailEnabled") as? Bool ?? false
+        mailEnabled = d.object(forKey: "mailEnabled") as? Bool ?? true
+        telegramEnabled = d.object(forKey: "telegramEnabled") as? Bool ?? true
+        imessageEnabled = d.object(forKey: "imessageEnabled") as? Bool ?? true
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
         autoInstallUpdates = d.object(forKey: "autoInstallUpdates") as? Bool ?? true
         modes = d.dictionary(forKey: "modes") as? [String: String] ?? [:]
+    }
+
+    func isEnabled(_ c: Channel) -> Bool {
+        switch c {
+        case .imessage: return imessageEnabled
+        case .whatsapp: return whatsappEnabled
+        case .messenger: return messengerEnabled
+        case .telegram: return telegramEnabled
+        case .mail: return mailEnabled
+        }
+    }
+
+    func setEnabled(_ c: Channel, _ v: Bool) {
+        switch c {
+        case .imessage: imessageEnabled = v
+        case .whatsapp: whatsappEnabled = v
+        case .messenger: messengerEnabled = v
+        case .telegram: telegramEnabled = v
+        case .mail: mailEnabled = v
+        }
     }
 
     func mode(_ c: Channel) -> AutoMode {

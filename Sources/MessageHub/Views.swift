@@ -20,6 +20,9 @@ struct ContentView: View {
                 WebHostView(channel: .messenger, enabled: settings.messengerEnabled)
                     .opacity(store.pane == .messenger ? 1 : 0)
                     .allowsHitTesting(store.pane == .messenger)
+                WebHostView(channel: .telegram, enabled: settings.telegramEnabled)
+                    .opacity(store.pane == .telegram ? 1 : 0)
+                    .allowsHitTesting(store.pane == .telegram)
                 paneContent
             }
         }
@@ -41,6 +44,8 @@ struct ContentView: View {
             if !settings.whatsappEnabled { DisabledView(name: "WhatsApp") } else { Color.clear.allowsHitTesting(false) }
         case .messenger:
             if !settings.messengerEnabled { DisabledView(name: "Messenger") } else { Color.clear.allowsHitTesting(false) }
+        case .telegram:
+            if !settings.telegramEnabled { DisabledView(name: "Telegram") } else { Color.clear.allowsHitTesting(false) }
         }
     }
 }
@@ -50,7 +55,7 @@ struct DisabledView: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("\(name) je vypnutý").font(.title3)
-            Text("Zapni ho v Nastaveniach a reštartuj aplikáciu.").foregroundColor(.secondary)
+            Text("Zapni ho v menu Kanály alebo v Nastaveniach.").foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(NSColor.windowBackgroundColor))
@@ -73,6 +78,9 @@ struct WebHostView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        if !enabled && !nsView.subviews.isEmpty {
+            nsView.subviews.forEach { $0.removeFromSuperview() }
+        }
         if enabled && nsView.subviews.isEmpty {
             let wv = HubStore.shared.ensureWeb(channel).webView
             wv.frame = nsView.bounds
@@ -86,6 +94,7 @@ struct WebHostView: NSViewRepresentable {
 
 struct SidebarView: View {
     @ObservedObject var store = HubStore.shared
+    @ObservedObject var settings = Settings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -97,20 +106,25 @@ struct SidebarView: View {
             Divider().padding(.vertical, 6)
             Group {
             Text("KANÁLY").font(.caption).foregroundColor(.secondary).padding(.leading, 8)
-            item(.whatsapp, "WhatsApp", Channel.whatsapp.symbol, store.unread(.whatsapp), Channel.whatsapp.color)
-            item(.messenger, "Messenger", Channel.messenger.symbol, store.unread(.messenger), Channel.messenger.color)
+            if settings.whatsappEnabled { item(.whatsapp, "WhatsApp", Channel.whatsapp.symbol, store.unread(.whatsapp), Channel.whatsapp.color) }
+            if settings.messengerEnabled { item(.messenger, "Messenger", Channel.messenger.symbol, store.unread(.messenger), Channel.messenger.color) }
+            if settings.telegramEnabled { item(.telegram, "Telegram", Channel.telegram.symbol, store.unread(.telegram), Channel.telegram.color) }
+            if settings.imessageEnabled {
             HStack {
                 Image(systemName: Channel.imessage.symbol).foregroundColor(Channel.imessage.color).frame(width: 20)
                 Text("iMessage").foregroundColor(.secondary)
                 Spacer()
                 if store.unread(.imessage) > 0 { Badge(n: store.unread(.imessage)) }
             }.padding(.horizontal, 8).padding(.vertical, 5)
+            }
+            if settings.mailEnabled {
             HStack {
                 Image(systemName: Channel.mail.symbol).foregroundColor(Channel.mail.color).frame(width: 20)
                 Text("E-mail").foregroundColor(.secondary)
                 Spacer()
                 if store.unread(.mail) > 0 { Badge(n: store.unread(.mail)) }
             }.padding(.horizontal, 8).padding(.vertical, 5)
+            }
             }
             Spacer()
             UpdateBanner()
@@ -155,6 +169,7 @@ struct Badge: View {
 
 struct InboxView: View {
     @ObservedObject var store = HubStore.shared
+    @ObservedObject var settings = Settings.shared
     @State private var filter = "all"
     @State private var onlyNeeds = true
 
@@ -170,7 +185,7 @@ struct InboxView: View {
                 HStack {
                     Picker("", selection: $filter) {
                         Text("Všetky kanály").tag("all")
-                        ForEach(Channel.allCases) { c in Text(c.title).tag(c.rawValue) }
+                        ForEach(Channel.allCases.filter { settings.isEnabled($0) }) { c in Text(c.title).tag(c.rawValue) }
                     }
                     .labelsHidden()
                     .frame(width: 150)
@@ -224,30 +239,32 @@ struct InboxView: View {
 struct ConversationRow: View {
     let c: Conversation
     let selected: Bool
+    var isNew: Bool { return c.unread > 0 }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Rectangle().fill(c.channel.color).frame(width: 4)
+            Rectangle().fill(isNew ? c.channel.color : Color.clear).frame(width: 4)
             Image(systemName: c.channel.symbol)
-                .foregroundColor(.white)
+                .foregroundColor(isNew ? Color.white : Color.secondary)
                 .frame(width: 26, height: 26)
-                .background(c.channel.color)
+                .background(isNew ? c.channel.color : Color.gray.opacity(0.18))
                 .clipShape(Circle())
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(c.title).font(.headline).lineLimit(1)
+                    Text(c.title).font(.headline).fontWeight(isNew ? .bold : .regular).lineLimit(1)
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
                 Text(c.channel.title + (c.isGroup ? " · skupina" : ""))
-                    .font(.caption).foregroundColor(c.channel.color)
+                    .font(.caption).foregroundColor(isNew ? c.channel.color : Color.secondary)
                 Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
-                    .font(.subheadline).foregroundColor(.secondary).lineLimit(2)
+                    .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
             }
             if c.unread > 0 { Badge(n: c.unread) }
         }
         .padding(.vertical, 4)
-        .background(c.channel.color.opacity(selected ? 0.22 : 0.07))
+        .background(isNew ? c.channel.color.opacity(selected ? 0.25 : 0.10) : (selected ? Color.gray.opacity(0.18) : Color.clear))
     }
 
     static func relative(_ d: Date) -> String {
@@ -282,7 +299,7 @@ struct ConversationDetail: View {
                 Spacer()
                 if conv.channel.isWeb {
                     Button("Otvoriť v \(conv.channel.title)") {
-                        store.pane = conv.channel == .whatsapp ? .whatsapp : .messenger
+                        store.pane = store.paneFor(conv.channel) ?? .inbox
                         store.webChannels[conv.channel]?.openChat(name: conv.target) { _ in }
                     }
                 }
@@ -536,6 +553,7 @@ struct SettingsView: View {
     @State private var models: [String] = []
     @State private var testResult = ""
     @State private var testing = false
+    @State private var mailTest = ""
 
     var body: some View {
         ScrollView {
@@ -618,11 +636,25 @@ struct SettingsView: View {
 
                 GroupBox(label: Text("Kanály a notifikácie").font(.headline)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle("WhatsApp (web.whatsapp.com) – po zmene reštart", isOn: $s.whatsappEnabled)
-                        Toggle("Messenger (facebook.com/messages) – po zmene reštart", isOn: $s.messengerEnabled)
-                        Toggle("E-mail cez Apple Mail (vyžaduje povolenie Automatizácia)", isOn: $s.mailEnabled)
+                        Text("Ktoré aplikácie sa majú zobrazovať (platí hneď; to isté nájdeš v menu Kanály hore):")
+                            .font(.caption).foregroundColor(.secondary)
+                        ForEach(Channel.allCases) { ch in
+                            Toggle(isOn: Binding(get: { s.isEnabled(ch) }, set: { HubStore.shared.setEnabled(ch, $0) })) {
+                                HStack {
+                                    Image(systemName: ch.symbol).foregroundColor(ch.color)
+                                    Text(ch.title)
+                                }
+                            }
+                        }
                         Toggle("Zobrazovať notifikácie", isOn: $s.notificationsEnabled)
                         Stepper("Kontrola iMessage každých \(s.pollSeconds) s", value: $s.pollSeconds, in: 5...120, step: 5)
+                        HStack {
+                            Button("Otestovať e-mail") {
+                                mailTest = "Testujem…"
+                                HubStore.shared.testMail { mailTest = $0 }
+                            }
+                            Text(mailTest).font(.caption).foregroundColor(.secondary)
+                        }
                     }.padding(6)
                 }
 

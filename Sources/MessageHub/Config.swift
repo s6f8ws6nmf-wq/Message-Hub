@@ -13,6 +13,8 @@ enum Config {
     // messenger.com bol od 15. 4. 2026 vypnutý a presmeruje na facebook.com/messages
     static let messengerURL = "https://www.facebook.com/messages/"
 
+    static let telegramURL = "https://web.telegram.org/k/"
+
     // Safari 16.6 – najnovší WebKit dostupný na Big Sur; WhatsApp Web ho akceptuje
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15"
 }

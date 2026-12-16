@@ -220,4 +220,82 @@ enum JS {
       };
     })();
     """#
+
+    // MARK: Telegram Web (K)
+    static let telegram = #"""
+    (function(){
+      if (window.__hubTG) return; window.__hubTG = true;
+      var txt = window.__hubTxt;
+      function rows(){
+        var r = document.querySelectorAll('a.chatlist-chat');
+        if (!r.length) r = document.querySelectorAll('.chatlist-chat');
+        return Array.prototype.slice.call(r);
+      }
+      function nameOf(row){
+        var el = row.querySelector('.user-title .peer-title') || row.querySelector('.dialog-title .peer-title') || row.querySelector('.peer-title');
+        return el ? txt(el) : '';
+      }
+      var meRe = /^(You|Ty|Vy|Ja)\s*:/i;
+      function scan(){
+        var out = [];
+        rows().forEach(function(row){
+          var name = nameOf(row);
+          if (!name) return;
+          var sub = row.querySelector('.dialog-subtitle .user-last-message') || row.querySelector('.dialog-subtitle');
+          var preview = sub ? txt(sub) : '';
+          var b = row.querySelector('.dialog-subtitle-badge');
+          var bt = b ? txt(b) : '';
+          var unread = /\d/.test(bt) ? parseInt(bt.replace(/\D/g,''), 10) : 0;
+          var time = txt(row.querySelector('.message-time') || row.querySelector('.dialog-title-details'));
+          var fromMe = meRe.test(preview) || !!row.querySelector('.dialog-subtitle .sent-status, .dialog-subtitle .tgico-checks, .dialog-subtitle .tgico-check');
+          var recent = /\d{1,2}[:.]\d{2}/.test(time);
+          out.push({name:name, preview:preview, unread:unread, fromMe:fromMe, recent:recent, group: window.__hubGroupish(preview)});
+        });
+        return out.slice(0, 40);
+      }
+      function post(){ window.__hubPost({type:'state', title:document.title, chats:scan()}); }
+      setInterval(post, 4000);
+      setTimeout(post, 2500);
+
+      window.hubOpenChat = function(name){
+        var rs = rows();
+        for (var i = 0; i < rs.length; i++){
+          if (nameOf(rs[i]) === name){ window.__hubClick(rs[i]); return true; }
+        }
+        return false;
+      };
+      window.hubReadThread = function(){
+        var bubbles = Array.prototype.slice.call(document.querySelectorAll('.bubbles-inner .bubble:not(.service)')).slice(-16);
+        if (!bubbles.length) return JSON.stringify({ok:false});
+        var lines = [], names = {};
+        bubbles.forEach(function(bb){
+          var out = bb.classList.contains('is-out');
+          var m = bb.querySelector('.message');
+          var t = '';
+          if (m){
+            var c = m.cloneNode(true);
+            Array.prototype.slice.call(c.querySelectorAll('.time, .reactions, .name, .peer-title')).forEach(function(x){ x.remove(); });
+            t = (c.innerText || c.textContent || '').trim();
+          }
+          var sender = null;
+          var pt = bb.querySelector('.name .peer-title') || bb.querySelector('.peer-title');
+          if (pt){ sender = txt(pt); if (!out) names[sender] = 1; }
+          lines.push({out:out, text:t || '[príloha]', sender:sender});
+        });
+        return JSON.stringify({ok:true, lines:lines, group:Object.keys(names).length > 1});
+      };
+      window.hubInsert = function(text){
+        var box = document.querySelector('.input-message-input[contenteditable="true"]');
+        if (!box) return 'nobox';
+        window.__hubInsertInto(box, text);
+        return 'ok';
+      };
+      window.hubClickSend = function(){
+        var b = document.querySelector('.btn-send');
+        if (!b) return false;
+        window.__hubClick(b);
+        return true;
+      };
+    })();
+    """#
 }

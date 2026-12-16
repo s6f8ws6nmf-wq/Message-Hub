@@ -24,7 +24,7 @@ final class WebChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     var onNotification: ((String, String) -> Void)?
 
     private static let allowedHosts = ["whatsapp.com", "whatsapp.net", "facebook.com", "fbcdn.net",
-                                       "messenger.com", "fb.com", "facebook.net", "fbsbx.com"]
+                                       "messenger.com", "fb.com", "facebook.net", "fbsbx.com", "telegram.org", "t.me"]
 
     init(channel: Channel) {
         self.channel = channel
@@ -36,7 +36,12 @@ final class WebChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         super.init()
         ucc.add(self, name: "hub")
         ucc.addUserScript(WKUserScript(source: JS.shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let site = channel == .whatsapp ? JS.whatsapp : JS.messenger
+        let site: String
+        switch channel {
+        case .whatsapp: site = JS.whatsapp
+        case .telegram: site = JS.telegram
+        default: site = JS.messenger
+        }
         ucc.addUserScript(WKUserScript(source: site, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView.customUserAgent = Config.userAgent
         webView.navigationDelegate = self
@@ -44,7 +49,12 @@ final class WebChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     }
 
     func load() {
-        let s = channel == .whatsapp ? Config.whatsappURL : Config.messengerURL
+        let s: String
+        switch channel {
+        case .whatsapp: s = Config.whatsappURL
+        case .telegram: s = Config.telegramURL
+        default: s = Config.messengerURL
+        }
         if let url = URL(string: s) { webView.load(URLRequest(url: url)) }
     }
 

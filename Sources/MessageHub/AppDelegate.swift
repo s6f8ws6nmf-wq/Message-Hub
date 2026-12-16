@@ -52,6 +52,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         completionHandler()
     }
 
+    @objc func toggleChannel(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let ch = Channel(rawValue: raw) else { return }
+        HubStore.shared.setEnabled(ch, !Settings.shared.isEnabled(ch))
+    }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let raw = item.representedObject as? String, let ch = Channel(rawValue: raw) {
+            item.state = Settings.shared.isEnabled(ch) ? .on : .off
+        }
+        return true
+    }
+
     @objc func refreshAll() { HubStore.shared.refreshAll() }
 
     private func buildMenu() {
@@ -87,6 +99,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         refresh.target = self
         view.addItem(refresh)
         viewItem.submenu = view
+
+        let chItem = NSMenuItem()
+        main.addItem(chItem)
+        let chMenu = NSMenu(title: "Kanály")
+        for ch in Channel.allCases {
+            let it = NSMenuItem(title: ch.title, action: #selector(toggleChannel(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = ch.rawValue
+            chMenu.addItem(it)
+        }
+        chItem.submenu = chMenu
 
         let winItem = NSMenuItem()
         main.addItem(winItem)

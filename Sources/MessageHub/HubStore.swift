@@ -3,7 +3,7 @@ import AppKit
 import UserNotifications
 
 enum Pane: Hashable {
-    case inbox, summary, whatsapp, messenger, activity, settings
+    case inbox, summary, whatsapp, messenger, telegram, activity, settings
 }
 
 /// Centrálny stav aplikácie: zbiera správy zo všetkých kanálov, počíta badge,
@@ -50,16 +50,19 @@ final class HubStore: ObservableObject {
     // MARK: - Odvodené hodnoty
 
     var all: [Conversation] {
-        var list = imessage + mail
-        for (_, v) in webConvs { list += v }
+        var list: [Conversation] = []
+        if settings.isEnabled(.imessage) { list += imessage }
+        if settings.isEnabled(.mail) { list += mail }
+        for (ch, v) in webConvs where settings.isEnabled(ch) { list += v }
         return list.sorted { $0.lastDate > $1.lastDate }
     }
 
     func unread(_ ch: Channel) -> Int {
+        if !settings.isEnabled(ch) { return 0 }
         switch ch {
         case .imessage: return imessage.reduce(0) { $0 + $1.unread }
         case .mail: return mail.count
-        case .whatsapp, .messenger:
+        case .whatsapp, .messenger, .telegram:
             let s = (webConvs[ch] ?? []).reduce(0) { $0 + $1.unread }
             return max(s, webTitleUnread[ch] ?? 0)
         }
@@ -81,11 +84,10 @@ final class HubStore: ObservableObject {
         ContactResolver.shared.reload()
         ContactResolver.requestAccess { [weak self] in self?.refreshIMessage() }
         Updater.shared.start()
-        if settings.whatsappEnabled { _ = ensureWeb(.whatsapp) }
-        if settings.messengerEnabled { _ = ensureWeb(.messenger) }
+        for ch in Channel.allCases where ch.isWeb && settings.isEnabled(ch) { _ = ensureWeb(ch) }
         refreshIMessage()
         lastIM = Date()
-        if settings.mailEnabled { refreshMail(); lastMail = Date() }
+        if settings.isEnabled(.mail) { refreshMail(); lastMail = Date() }
         tickTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.tick() }
     }
 
@@ -99,7 +101,7 @@ final class HubStore: ObservableObject {
             lastContacts = now
             ContactResolver.shared.reload()
         }
-        if settings.mailEnabled && now.timeIntervalSince(lastMail) >= 90 {
+        if settings.isEnabled(.mail) && now.timeIntervalSince(lastMail) >= 90 {
             lastMail = now
             refreshMail()
         }
@@ -107,7 +109,7 @@ final class HubStore: ObservableObject {
 
     func refreshAll() {
         refreshIMessage()
-        if settings.mailEnabled { refreshMail() }
+        if settings.isEnabled(.mail) { refreshMail() }
         for (_, w) in webChannels { w.reload() }
     }
 
@@ -127,6 +129,7 @@ final class HubStore: ObservableObject {
     // MARK: - iMessage / Mail
 
     func refreshIMessage() {
+        guard settings.isEnabled(.imessage) else { return }
         DispatchQueue.global(qos: .utility).async {
             let res = self.im.fetch()
             DispatchQueue.main.async {
@@ -144,6 +147,7 @@ final class HubStore: ObservableObject {
     }
 
     func refreshMail() {
+        guard settings.isEnabled(.mail) else { return }
         DispatchQueue.global(qos: .utility).async {
             let res = self.mailSvc.fetch()
             DispatchQueue.main.async {
@@ -233,10 +237,7 @@ final class HubStore: ObservableObject {
 
     func notify(title: String, body: String, channel: Channel) {
         guard settings.notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
-        if NSApp.isActive {
-            if channel == .whatsapp && pane == .whatsapp { return }
-            if channel == .messenger && pane == .messenger { return }
-        }
+        if NSApp.isActive && pane == paneFor(channel) { return }
         let content = UNMutableNotificationContent()
         content.title = title.isEmpty ? channel.title : "\(channel.title) · \(title)"
         content.body = body
@@ -246,10 +247,62 @@ final class HubStore: ObservableObject {
         UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
 
+    func paneFor(_ ch: Channel) -> Pane? {
+        switch ch {
+        case .whatsapp: return .whatsapp
+        case .messenger: return .messenger
+        case .telegram: return .telegram
+        default: return nil
+        }
+    }
+
+    /// Zapnúť / vypnúť zobrazovanie kanála (platí hneď, bez reštartu).
+    func setEnabled(_ ch: Channel, _ on: Bool) {
+        settings.setEnabled(ch, on)
+        if on {
+            switch ch {
+            case .imessage: refreshIMessage()
+            case .mail: refreshMail()
+            default: _ = ensureWeb(ch)
+            }
+        } else {
+            switch ch {
+            case .imessage: imessage = []
+            case .mail: mail = []
+            default:
+                webChannels[ch] = nil
+                webConvs[ch] = []
+                webTitleUnread[ch] = 0
+            }
+            seen[ch] = nil
+            baselined.remove(ch)
+            drafts.removeAll { $0.conv.channel == ch }
+            if pane == paneFor(ch) { pane = .inbox }
+        }
+        updateBadge()
+        objectWillChange.send()
+    }
+
+    /// Test e-mailu pre Nastavenia: koľko neprečítaných správ nájde, alebo čo zlyhalo.
+    func testMail(completion: @escaping (String) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = self.mailSvc.fetch()
+            DispatchQueue.main.async {
+                switch res {
+                case .success(let c):
+                    completion("✅ Mail funguje. Neprečítaných správ v doručenej pošte: \(c.count).")
+                case .failure(let e):
+                    completion("❌ " + e.localizedDescription + " — Skontroluj, že v Mail.app máš nastavený účet a že je povolená Automatizácia (Nastavenia → Oprávnenia macOS).")
+                }
+            }
+        }
+    }
+
     func openChannelPane(_ raw: String) {
         switch raw {
         case Channel.whatsapp.rawValue: pane = .whatsapp
         case Channel.messenger.rawValue: pane = .messenger
+        case Channel.telegram.rawValue: pane = .telegram
         default: pane = .inbox
         }
     }
@@ -296,8 +349,7 @@ final class HubStore: ObservableObject {
         if working || queue.isEmpty { return }
         let c = queue.removeFirst()
         // Nerušiť používateľa, ktorý práve píše v tom istom webovom chate
-        if c.channel.isWeb && NSApp.isActive &&
-            ((c.channel == .whatsapp && pane == .whatsapp) || (c.channel == .messenger && pane == .messenger)) {
+        if c.channel.isWeb && NSApp.isActive && pane == paneFor(c.channel) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
                 self?.queue.append(c)
                 self?.pump()

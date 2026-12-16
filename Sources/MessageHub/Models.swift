@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 enum Channel: String, CaseIterable, Identifiable {
-    case imessage, whatsapp, messenger, mail
+    case imessage, whatsapp, messenger, telegram, mail
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum Channel: String, CaseIterable, Identifiable {
         case .imessage: return "iMessage"
         case .whatsapp: return "WhatsApp"
         case .messenger: return "Messenger"
+        case .telegram: return "Telegram"
         case .mail: return "E-mail"
         }
     }
@@ -20,6 +21,7 @@ enum Channel: String, CaseIterable, Identifiable {
         case .imessage: return "message.fill"
         case .whatsapp: return "phone.fill"
         case .messenger: return "bubble.left.and.bubble.right.fill"
+        case .telegram: return "paperplane.fill"
         case .mail: return "envelope.fill"
         }
     }
@@ -29,11 +31,12 @@ enum Channel: String, CaseIterable, Identifiable {
         case .imessage: return Color.blue
         case .whatsapp: return Color.green
         case .messenger: return Color.purple
+        case .telegram: return Color(red: 0.16, green: 0.62, blue: 0.86)
         case .mail: return Color.orange
         }
     }
 
-    var isWeb: Bool { self == .whatsapp || self == .messenger }
+    var isWeb: Bool { self == .whatsapp || self == .messenger || self == .telegram }
 }
 
 struct ChatLine: Hashable {
