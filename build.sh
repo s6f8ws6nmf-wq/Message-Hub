@@ -17,6 +17,9 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 # ad-hoc podpis (nutné pre notifikácie a stabilné oprávnenia)
 codesign --force --deep --sign - "$APP"
 
+VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Support/Info.plist)
+ditto -c -k --keepParent "$APP" "build/MessageHub-$VERSION.zip"
+
 echo ""
 echo "Hotovo: $APP"
 echo "Spusti:  open \"$APP\"   (alebo ho presuň do /Applications)"

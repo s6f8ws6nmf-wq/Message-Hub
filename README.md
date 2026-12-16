@@ -74,3 +74,15 @@ Sources/MessageHub/
   Settings.swift, Config.swift, Models.swift
 Tools/check-js.py                 kontrola syntaxe vstreknutého JS (potrebuje node)
 ```
+
+## Automatické aktualizácie
+
+Aplikácia každých 6 hodín (a pri štarte) kontroluje **GitHub Releases** tohto repozitára. Ak nájde novšiu verziu, stiahne `MessageHub-x.y.z.zip`, nahradí sa a sama sa reštartuje (vypnúť sa dá v Nastaveniach → Aktualizácie).
+
+Vydanie novej verzie:
+
+```bash
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+Workflow `.github/workflows/release.yml` na macOS zostaví appku a vytvorí release so zipom.

@@ -78,6 +78,7 @@ final class HubStore: ObservableObject {
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep], reason: "Message Hub beží na pozadí")
         ContactResolver.requestAccess()
+        Updater.shared.start()
         if settings.whatsappEnabled { _ = ensureWeb(.whatsapp) }
         if settings.messengerEnabled { _ = ensureWeb(.messenger) }
         refreshIMessage()

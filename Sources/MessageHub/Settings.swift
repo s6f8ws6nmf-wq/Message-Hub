@@ -40,6 +40,7 @@ final class Settings: ObservableObject {
     @Published var messengerEnabled: Bool { didSet { d.set(messengerEnabled, forKey: "messengerEnabled") } }
     @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
     @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
+    @Published var autoInstallUpdates: Bool { didSet { d.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
     @Published var modes: [String: String] { didSet { d.set(modes, forKey: "modes") } }
 
     private init() {
@@ -59,6 +60,7 @@ final class Settings: ObservableObject {
         messengerEnabled = d.object(forKey: "messengerEnabled") as? Bool ?? true
         mailEnabled = d.object(forKey: "mailEnabled") as? Bool ?? false
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
+        autoInstallUpdates = d.object(forKey: "autoInstallUpdates") as? Bool ?? true
         modes = d.dictionary(forKey: "modes") as? [String: String] ?? [:]
     }
 

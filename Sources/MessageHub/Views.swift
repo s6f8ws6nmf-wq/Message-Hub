@@ -111,6 +111,7 @@ struct SidebarView: View {
                 if store.unread(.mail) > 0 { Badge(n: store.unread(.mail)) }
             }.padding(.horizontal, 8).padding(.vertical, 5)
             Spacer()
+            UpdateBanner()
             item(.activity, "Aktivita a návrhy", "clock.arrow.circlepath", store.drafts.count, Color.accentColor)
             item(.settings, "Nastavenia", "gearshape.fill", 0, Color.accentColor)
         }
@@ -595,6 +596,8 @@ struct SettingsView: View {
                     }.padding(6)
                 }
 
+                UpdateBox()
+
                 GroupBox(label: Text("Oprávnenia macOS").font(.headline)) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("iMessage sa číta z databázy Správ, preto je nutný Plný prístup na disk. Odosielanie a e-mail idú cez Automatizáciu.")
@@ -616,6 +619,41 @@ struct SettingsView: View {
     private func link(_ title: String, _ url: String) -> some View {
         Button(title) {
             if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        }
+    }
+}
+
+// MARK: - Aktualizácie
+
+struct UpdateBanner: View {
+    @ObservedObject var u = Updater.shared
+    var body: some View {
+        if let v = u.availableVersion {
+            Button(action: { u.install() }) {
+                Text(u.busy ? u.status : "⬆️ Aktualizovať na \(v)")
+                    .font(.caption).bold().foregroundColor(.white)
+                    .padding(6).frame(maxWidth: .infinity)
+                    .background(Color.accentColor).cornerRadius(6)
+            }.buttonStyle(PlainButtonStyle()).disabled(u.busy)
+        }
+    }
+}
+
+struct UpdateBox: View {
+    @ObservedObject var u = Updater.shared
+    @ObservedObject var s = Settings.shared
+    var body: some View {
+        GroupBox(label: Text("Aktualizácie").font(.headline)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Verzia \(u.currentVersion). Nové verzie sa berú z GitHub Releases (\(Updater.repo)).")
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle("Automaticky inštalovať nové verzie a reštartovať", isOn: $s.autoInstallUpdates)
+                HStack {
+                    Button("Skontrolovať teraz") { u.check(manual: true) }.disabled(u.busy)
+                    if u.availableVersion != nil { Button("Nainštalovať") { u.install() }.disabled(u.busy) }
+                    Text(u.status).font(.caption).foregroundColor(.secondary)
+                }
+            }.padding(6)
         }
     }
 }
