@@ -29,6 +29,23 @@ cp "$BIN" "$APP/Contents/MacOS/MessageHub"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 [ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# Big Sur (macOS 11) nemá v systéme libswift_Concurrency a pod. – pribalíme ich do appky (back-deploy z Xcode).
+EXE="$APP/Contents/MacOS/MessageHub"
+mkdir -p "$APP/Contents/Frameworks"
+DEV="$(xcode-select -p)"
+for lib in $(otool -L "$EXE" | awk '/@rpath\/libswift/ {print $1}' | sed 's|@rpath/||'); do
+  SRC=$(find "$DEV" -path "*/swift-5.*/macosx/$lib" 2>/dev/null | head -1)
+  if [ -n "$SRC" ]; then
+    cp "$SRC" "$APP/Contents/Frameworks/"
+    echo ">> pribalená $lib"
+  else
+    echo "!! chýba $lib – appka nepôjde na macOS 11"
+    [ "${UNIVERSAL:-0}" = "1" ] && exit 1
+  fi
+done
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$EXE" 2>/dev/null || true
+otool -l "$EXE" | grep -A2 LC_RPATH | grep path || true
+
 # ad-hoc podpis (nutné pre notifikácie a stabilné oprávnenia)
 codesign --force --deep --sign - "$APP"
 
