@@ -95,6 +95,7 @@ struct SidebarView: View {
             item(.inbox, "Schránka", "tray.full.fill", store.totalUnread, Color.accentColor)
             item(.summary, "AI súhrn", "sparkles", 0, Color.accentColor)
             Divider().padding(.vertical, 6)
+            Group {
             Text("KANÁLY").font(.caption).foregroundColor(.secondary).padding(.leading, 8)
             item(.whatsapp, "WhatsApp", Channel.whatsapp.symbol, store.unread(.whatsapp), Channel.whatsapp.color)
             item(.messenger, "Messenger", Channel.messenger.symbol, store.unread(.messenger), Channel.messenger.color)
@@ -110,6 +111,7 @@ struct SidebarView: View {
                 Spacer()
                 if store.unread(.mail) > 0 { Badge(n: store.unread(.mail)) }
             }.padding(.horizontal, 8).padding(.vertical, 5)
+            }
             Spacer()
             UpdateBanner()
             item(.activity, "Aktivita a návrhy", "clock.arrow.circlepath", store.drafts.count, Color.accentColor)
@@ -556,6 +558,7 @@ struct SettingsView: View {
 
                 GroupBox(label: Text("Automatické odpovede").font(.headline)) {
                     VStack(alignment: .leading, spacing: 8) {
+                        Group {
                         Text("Šablóna – ako a v akom štýle má AI odpovedať za teba:").font(.caption).foregroundColor(.secondary)
                         TextEditor(text: $s.template)
                             .font(.body)
@@ -572,17 +575,22 @@ struct SettingsView: View {
                         }
                         Text("Odporúčanie: začni s „Navrhnúť“ a automatické odosielanie zapni až po otestovaní.")
                             .font(.caption).foregroundColor(.secondary)
+                        }
+                        Group {
                         Divider()
                         Text("Odpovedať len týmto kontaktom (meno / číslo / e-mail, oddelené čiarkou; prázdne = všetkým):")
                             .font(.caption).foregroundColor(.secondary)
                         TextField("napr. Mama, +4219, ján", text: $s.allowList)
                         Text("Nikdy neodpovedať týmto kontaktom:").font(.caption).foregroundColor(.secondary)
                         TextField("napr. šéf, banka", text: $s.blockList)
+                        }
+                        Group {
                         Toggle("Pri plne automatickej odpovedi pridať označenie:", isOn: $s.markAuto)
                         TextField("Označenie", text: $s.autoSignature).disabled(!s.markAuto)
                         Stepper("Oneskorenie pred odoslaním: \(s.autoDelay) s", value: $s.autoDelay, in: 0...120)
                         Stepper("Max. automatických odpovedí na kontakt za hodinu: \(s.maxAutoPerHour)", value: $s.maxAutoPerHour, in: 1...20)
                         Text("Skupinové chaty sa nikdy automaticky neodpisujú.").font(.caption).foregroundColor(.secondary)
+                        }
                     }.padding(6)
                 }
 
