@@ -96,53 +96,84 @@ struct SidebarView: View {
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
 
+    private var visible: [Channel] { return store.channelOrder.filter { settings.isEnabled($0) } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("Message Hub")
                 .font(.title2).bold()
-                .padding(.bottom, 10)
-            item(.inbox, "Schránka", "tray.full.fill", store.totalUnread, Color.accentColor)
-            item(.summary, "AI súhrn", "sparkles", 0, Color.accentColor)
+                .padding(.horizontal, 8).padding(.bottom, 6)
+            actionButton("AI prehľad správ", "sparkles", .purple, 0) { store.pane = .summary }
+            actionButton("Návrhy odpovedí", "text.bubble", .blue, store.drafts.count) { store.pane = .activity }
             Divider().padding(.vertical, 6)
-            Group {
-            Text("KANÁLY").font(.caption).foregroundColor(.secondary).padding(.leading, 8)
-            if settings.whatsappEnabled { item(.whatsapp, "WhatsApp", Channel.whatsapp.symbol, store.unread(.whatsapp), Channel.whatsapp.color) }
-            if settings.messengerEnabled { item(.messenger, "Messenger", Channel.messenger.symbol, store.unread(.messenger), Channel.messenger.color) }
-            if settings.telegramEnabled { item(.telegram, "Telegram", Channel.telegram.symbol, store.unread(.telegram), Channel.telegram.color) }
-            if settings.imessageEnabled {
-            HStack {
-                Image(systemName: Channel.imessage.symbol).foregroundColor(Channel.imessage.color).frame(width: 20)
-                Text("iMessage").foregroundColor(.secondary)
-                Spacer()
-                if store.unread(.imessage) > 0 { Badge(n: store.unread(.imessage)) }
-            }.padding(.horizontal, 8).padding(.vertical, 5)
+            Text("SPRÁVY · poradie zmeníš ťahaním").font(.caption2).foregroundColor(.secondary).padding(.leading, 8)
+            channelRow(title: "Všetky správy", symbol: "tray.full.fill", color: .accentColor, count: store.totalUnread, tag: "all", web: nil)
+            List {
+                ForEach(visible) { ch in
+                    channelRow(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
+                               tag: ch.rawValue, web: store.paneFor(ch))
+                }
+                .onMove { from, to in store.moveChannels(visible: visible, from: from, to: to) }
             }
-            if settings.mailEnabled {
-            HStack {
-                Image(systemName: Channel.mail.symbol).foregroundColor(Channel.mail.color).frame(width: 20)
-                Text("E-mail").foregroundColor(.secondary)
-                Spacer()
-                if store.unread(.mail) > 0 { Badge(n: store.unread(.mail)) }
-            }.padding(.horizontal, 8).padding(.vertical, 5)
-            }
-            }
+            .listStyle(SidebarListStyle())
+            .frame(height: CGFloat(visible.count) * 36 + 8)
             Spacer()
             UpdateBanner()
-            item(.activity, "Aktivita a návrhy", "clock.arrow.circlepath", store.drafts.count, Color.accentColor)
-            item(.settings, "Nastavenia", "gearshape.fill", 0, Color.accentColor)
+            item(.settings, "Nastavenia", "gearshape.fill")
         }
-        .padding(12)
+        .padding(10)
         .frame(maxHeight: .infinity)
         .background(Color(NSColor.controlBackgroundColor))
     }
 
-    private func item(_ p: Pane, _ title: String, _ symbol: String, _ count: Int, _ color: Color) -> some View {
+    private func actionButton(_ title: String, _ symbol: String, _ color: Color, _ count: Int, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                Text(title).fontWeight(.medium)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)").font(.caption).bold()
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Color.white.opacity(0.3)).clipShape(Capsule())
+                }
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private func channelRow(title: String, symbol: String, color: Color, count: Int, tag: String, web: Pane?) -> some View {
+        let on = store.pane == .inbox && store.channelFilter == tag
+        return HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundColor(on ? .white : color)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(on ? color : color.opacity(0.15)))
+            Text(title).fontWeight(on ? .semibold : .regular)
+            Spacer()
+            if let w = web {
+                Button(action: { store.pane = w }) { Image(systemName: "globe") }
+                    .buttonStyle(PlainButtonStyle())
+                    .foregroundColor(store.pane == w ? color : .secondary)
+                    .help("Otvoriť webovú verziu")
+            }
+            if count > 0 { Badge(n: count) }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? color.opacity(0.18) : Color.clear))
+        .contentShape(Rectangle())
+        .onTapGesture { store.channelFilter = tag; store.pane = .inbox }
+    }
+
+    private func item(_ p: Pane, _ title: String, _ symbol: String) -> some View {
         Button(action: { store.pane = p }) {
             HStack {
-                Image(systemName: symbol).foregroundColor(color).frame(width: 20)
+                Image(systemName: symbol).frame(width: 20)
                 Text(title)
                 Spacer()
-                if count > 0 { Badge(n: count) }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(store.pane == p ? Color.accentColor.opacity(0.2) : Color.clear)
@@ -171,14 +202,13 @@ struct InboxView: View {
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
     @ObservedObject var cats = CategoryStore.shared
-    @State private var filter = "all"
     @State private var catFilter = "all"
     @State private var onlyNeeds = true
     @State private var query = ""
 
     var filtered: [Conversation] {
         return store.all.filter { c in
-            if filter != "all" && c.channel.rawValue != filter { return false }
+            if store.channelFilter != "all" && c.channel.rawValue != store.channelFilter { return false }
             if onlyNeeds && !c.needsReply { return false }
             let q = query.trimmed.lowercased()
             if !q.isEmpty {
@@ -219,16 +249,13 @@ struct InboxView: View {
 
     private var chipsRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    FilterChip(title: "Všetko", symbol: "tray.full", color: .accentColor, count: store.totalUnread,
-                               on: filter == "all") { filter = "all" }
-                    ForEach(Channel.allCases.filter { settings.isEnabled($0) }) { ch in
-                        FilterChip(title: ch.title, symbol: ch.symbol, color: ch.color, count: store.unread(ch),
-                                   on: filter == ch.rawValue) { filter = filter == ch.rawValue ? "all" : ch.rawValue }
-                    }
-                }.padding(.horizontal, 12)
-            }
+            HStack {
+                Text(Channel(rawValue: store.channelFilter)?.title ?? "Všetky správy").font(.title3).bold()
+                Spacer()
+                Button(action: { store.runSummary(); store.pane = .summary }) {
+                    Label("Prehľad", systemImage: "sparkles")
+                }
+            }.padding(.horizontal, 12)
             HStack(spacing: 8) {
                 catPicker
                 Toggle("Len čakajúce na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle()).font(.caption)

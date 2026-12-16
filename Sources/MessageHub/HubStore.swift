@@ -13,6 +13,23 @@ final class HubStore: ObservableObject {
     let settings = Settings.shared
 
     @Published var pane: Pane = .inbox
+    /// Filter schránky: "all" alebo Channel.rawValue (vyberá sa v ľavom menu).
+    @Published var channelFilter: String = "all"
+    /// Poradie kanálov v ľavom menu (meniteľné ťahaním).
+    @Published var channelOrder: [Channel] = {
+        let saved = (UserDefaults.standard.array(forKey: "channelOrder") as? [String] ?? []).compactMap { Channel(rawValue: $0) }
+        return saved + Channel.allCases.filter { !saved.contains($0) }
+    }()
+
+    func moveChannels(visible: [Channel], from: IndexSet, to: Int) {
+        var v = visible
+        let moving = from.map { v[$0] }
+        let insertAt = to - from.filter { $0 < to }.count
+        for i in from.sorted(by: >) { v.remove(at: i) }
+        v.insert(contentsOf: moving, at: max(0, min(insertAt, v.count)))
+        channelOrder = v + channelOrder.filter { !v.contains($0) }
+        UserDefaults.standard.set(channelOrder.map { $0.rawValue }, forKey: "channelOrder")
+    }
     @Published var imessage: [Conversation] = []
     @Published var mail: [Conversation] = []
     @Published var webConvs: [Channel: [Conversation]] = [:]
