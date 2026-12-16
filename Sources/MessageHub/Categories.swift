@@ -15,6 +15,20 @@ struct ContactCategory: Identifiable, Codable, Hashable {
     var replyMode: String
     /// Extra pokyny pre AI pri odpovediach tejto kategórii (napr. „vykaj, formálne“).
     var aiNote: String
+    /// Čo ukázať pri zamknutej konverzácii: "none" / "initials" / "name" (nil = iniciály).
+    var lockedShow: String?
+
+    /// Označenie odosielateľa, keď je konverzácia zamknutá.
+    func lockedLabel(for title: String) -> String {
+        switch lockedShow ?? "initials" {
+        case "name": return title
+        case "none": return name
+        default:
+            let parts = title.split(separator: " ").prefix(2)
+            let ini = parts.compactMap { $0.first }.map { String($0).uppercased() + "." }.joined(separator: " ")
+            return ini.isEmpty ? name : ini
+        }
+    }
 
     static let colors: [(String, String)] = [
         ("blue", "Modrá"), ("green", "Zelená"), ("orange", "Oranžová"), ("red", "Červená"),
@@ -142,10 +156,10 @@ struct CategoryMenu: View {
         return Menu {
             Button("Bez kategórie") { cats.assign(conv, to: nil) }
             ForEach(cats.categories) { cat in
-                Button((cat.locked ? "🔒 " : "") + cat.name) { cats.assign(conv, to: cat.id) }
+                Button(cat.name + (cat.locked ? " (zamknuté)" : "")) { cats.assign(conv, to: cat.id) }
             }
         } label: {
-            Text(current.map { ($0.locked ? "🔒 " : "") + $0.name } ?? "Kategória")
+            Text(current?.name ?? "Kategória")
         }
         .frame(width: 130)
     }
@@ -212,7 +226,7 @@ struct CategoryEditor: View {
                 Button("Odstrániť") { cats.remove(cat.id) }
             }
             HStack {
-                Toggle("🔒 Inkognito (zamknuté)", isOn: binding(\.locked))
+                Toggle("Inkognito (zamknuté)", isOn: binding(\.locked))
                 Toggle("Zahrnúť do AI prehľadu", isOn: binding(\.inSummary))
             }
             Picker("AI odpovede", selection: binding(\.replyMode)) {
@@ -220,6 +234,17 @@ struct CategoryEditor: View {
                 ForEach(AutoMode.allCases) { m in Text(m.title).tag(m.rawValue) }
             }.frame(width: 380)
             TextField("Pokyny pre AI pre túto kategóriu (napr. vykaj, formálne)", text: binding(\.aiNote))
+            if cat.locked {
+                Picker("Keď je zamknuté, zobraziť", selection: Binding(get: { cat.lockedShow ?? "initials" },
+                                                                       set: { v in
+                    if let i = cats.categories.firstIndex(where: { $0.id == cat.id }) { cats.categories[i].lockedShow = v }
+                })) {
+                    Text("Iniciály odosielateľa (napr. J. N.)").tag("initials")
+                    Text("Celé meno odosielateľa").tag("name")
+                    Text("Nič, len názov kategórie").tag("none")
+                }.frame(width: 420)
+                Text("Text správy ostáva skrytý, kým appku neodomkneš.").font(.caption).foregroundColor(.secondary)
+            }
         }
     }
 }

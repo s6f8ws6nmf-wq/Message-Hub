@@ -284,7 +284,7 @@ struct InboxView: View {
                 Toggle("Len čakajúce na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle()).font(.caption)
                 Spacer()
                 if !store.hidden.isEmpty {
-                    Button("Skryté (\(store.hidden.count))") { store.restoreHidden() }.font(.caption)
+                    Button("Obnoviť zmazané (\(store.hidden.count))") { store.restoreHidden() }.font(.caption)
                 }
             }.padding(.horizontal, 12).padding(.bottom, 8)
         }
@@ -377,7 +377,11 @@ struct ConversationRow: View {
     var isNew: Bool { return c.unread > 0 }
     var concealed: Bool { return cats.isConcealed(c) }
     var shownTitle: String {
-        if concealed, let cat = cats.category(for: c) { return "🔒 " + cat.name }
+        if concealed, let cat = cats.category(for: c) { return cat.lockedLabel(for: c.title) }
+        return c.title
+    }
+    var concealedAvatar: String {
+        guard let cat = cats.category(for: c), (cat.lockedShow ?? "initials") != "none" else { return "🔒" }
         return c.title
     }
     var shownText: String {
@@ -398,10 +402,13 @@ struct ConversationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(title: concealed ? "🔒" : c.title, channel: c.channel, active: isNew)
+            Avatar(title: concealed ? concealedAvatar : c.title, channel: c.channel, active: isNew)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(shownTitle).font(.headline).fontWeight(isNew ? .bold : .regular).lineLimit(1)
+                    HStack(spacing: 4) {
+                        if concealed { Image(systemName: "lock.fill").font(.caption) }
+                        Text(shownTitle).font(.headline).fontWeight(isNew ? .bold : .regular).lineLimit(1)
+                    }
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
@@ -422,13 +429,20 @@ struct ConversationRow: View {
                 .stroke(selected ? c.channel.color.opacity(0.6) : Color.clear, lineWidth: 1)
         )
         .contextMenu {
-            Button("Skryť z Hubu") { HubStore.shared.hide(c) }
-            if c.key.hasPrefix("imap:") { Button("Zmazať e-mail zo servera…") { Self.confirmDelete(c) } }
+            Button("Zmazať…") { Self.confirmDelete(c) }
         }
     }
 
     static func confirmDelete(_ c: Conversation) {
         let a = NSAlert()
+        if !c.key.hasPrefix("imap:") {
+            a.messageText = "Zmazať konverzáciu z Hubu?"
+            a.informativeText = "Zmizne z Message Hubu. V aplikácii \(c.channel.title) ostane – tam ju Hub zmazať nevie. Ak príde nová správa, konverzácia sa znova objaví."
+            a.addButton(withTitle: "Zmazať")
+            a.addButton(withTitle: "Zrušiť")
+            if a.runModal() == .alertFirstButtonReturn { HubStore.shared.hide(c) }
+            return
+        }
         a.messageText = "Zmazať e-mail?"
         a.informativeText = "E-mail sa odstráni zo schránky \(c.accountLabel). Túto akciu nemožno vrátiť späť."
         a.alertStyle = .warning
@@ -494,12 +508,10 @@ struct ConversationDetail: View {
                 Spacer()
                 CategoryMenu(conv: conv)
                 MergeMenu(conv: conv)
-                Button("Skryť") { store.hide(conv) }
-                    .help("Skryje konverzáciu z Hubu (v pôvodnej appke ostáva). Po novej správe sa vráti.")
-                if conv.key.hasPrefix("imap:") {
-                    Button("Zmazať") { ConversationRow.confirmDelete(conv) }
-                        .help("Zmaže e-mail zo servera")
+                Button(action: { ConversationRow.confirmDelete(conv) }) {
+                    Image(systemName: "trash")
                 }
+                .help(conv.key.hasPrefix("imap:") ? "Zmazať e-mail zo schránky" : "Zmazať z Hubu")
                 if conv.channel.isWeb {
                     Button("Otvoriť v \(conv.channel.title)") {
                         store.pane = store.paneFor(conv.channel) ?? .inbox
@@ -1232,8 +1244,13 @@ struct Avatar: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            Text(initials)
-                .font(.system(size: 13, weight: .semibold))
+            Group {
+                if title == "🔒" {
+                    Image(systemName: "lock.fill").font(.system(size: 14, weight: .semibold))
+                } else {
+                    Text(initials).font(.system(size: 13, weight: .semibold))
+                }
+            }
                 .foregroundColor(active ? .white : .primary)
                 .frame(width: 38, height: 38)
                 .background(Circle().fill(active ? channel.color : Color.gray.opacity(0.2)))

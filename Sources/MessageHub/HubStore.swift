@@ -415,7 +415,7 @@ final class HubStore: ObservableObject {
         handled.insert(k)
         if !c.channel.isWeb {
             if let cat = CategoryStore.shared.category(for: c), cat.locked {
-                notify(title: "🔒 " + cat.name, body: "Nová správa", channel: c.channel)
+                notify(title: "Súkromné · " + cat.lockedLabel(for: c.title), body: "Nová správa", channel: c.channel)
             } else {
                 notify(title: c.title, body: c.lastText, channel: c.channel)
             }
