@@ -1,9 +1,10 @@
 name: Release
-# Nový release (a tým aj automatická aktualizácia v appke) vznikne pushnutím tagu, napr.:
-#   git tag v1.0.1 && git push origin v1.0.1
+# Pri každom pushi do main zostaví appku a (pre)vydá release s verziou z Support/Info.plist.
+# Verziu zvýš v Support/Info.plist (CFBundleShortVersionString) – appky ju potom samy nainštalujú.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -11,13 +12,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Nastaviť verziu z tagu
-        run: |
-          V="${GITHUB_REF_NAME#v}"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $V" Support/Info.plist
       - name: Build
         run: ./build.sh
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" build/MessageHub-*.zip --title "Message Hub $GITHUB_REF_NAME" --generate-notes
+        run: |
+          V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Support/Info.plist)
+          gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$V" build/MessageHub-*.zip --title "Message Hub $V" --notes "Automatický build z main ($GITHUB_SHA)"

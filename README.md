@@ -79,7 +79,7 @@ Tools/check-js.py                 kontrola syntaxe vstreknutého JS (potrebuje n
 
 Aplikácia každých 6 hodín (a pri štarte) kontroluje **GitHub Releases** tohto repozitára. Ak nájde novšiu verziu, stiahne `MessageHub-x.y.z.zip`, nahradí sa a sama sa reštartuje (vypnúť sa dá v Nastaveniach → Aktualizácie).
 
-Vydanie novej verzie:
+Release sa vytvára automaticky pri každom pushi do `main` (verzia je v `Support/Info.plist`). Staršia možnosť – ručný tag:
 
 ```bash
 git tag v1.0.1 && git push origin v1.0.1
