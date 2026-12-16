@@ -737,140 +737,270 @@ struct DraftRow: View {
 
 // MARK: - Nastavenia
 
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case ai, replies, channels, mail, categories, threads, updates, permissions
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ai: return "AI a kľúč"
+        case .replies: return "Automatické odpovede"
+        case .channels: return "Kanály a notifikácie"
+        case .mail: return "E-mailové účty"
+        case .categories: return "Kategórie kontaktov"
+        case .threads: return "Vlákna podľa kontaktu"
+        case .updates: return "Aktualizácie"
+        case .permissions: return "Oprávnenia macOS"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .ai: return "sparkles"
+        case .replies: return "arrowshape.turn.up.left.fill"
+        case .channels: return "bubble.left.and.bubble.right.fill"
+        case .mail: return "envelope.fill"
+        case .categories: return "tag.fill"
+        case .threads: return "person.2.fill"
+        case .updates: return "arrow.down.circle.fill"
+        case .permissions: return "lock.shield.fill"
+        }
+    }
+    var intro: String {
+        switch self {
+        case .ai: return "Ktorá AI číta tvoje správy, píše návrhy odpovedí a robí prehľad. Kľúč je uložený v Kľúčenke macOS."
+        case .replies: return "Kedy a ako smie AI odpovedať za teba. Nič sa neodošle bez tvojho súhlasu, pokiaľ nezapneš režim „Odpovedať automaticky“."
+        case .channels: return "Ktoré aplikácie Hub zobrazuje a kedy ťa upozorní. Vypnutý kanál zmizne z menu aj z počtu neprečítaných."
+        case .mail: return "Pošta, ktorú Hub číta a cez ktorú odpovedá. Môžeš pridať ľubovoľný počet účtov."
+        case .categories: return "Zaraď kontakty do skupín (napr. Pracovné, Osobné). Každá skupina môže mať vlastné pravidlá pre AI a súkromie."
+        case .threads: return "Spojí správy od toho istého človeka z rôznych aplikácií do jednej konverzácie."
+        case .updates: return "Hub si nové verzie sťahuje z GitHubu. Tvoje nastavenia a prihlásenia ostávajú zachované."
+        case .permissions: return "Povolenia, ktoré macOS vyžaduje, aby Hub videl a posielal správy. Tlačidlá otvoria príslušné miesto v Systémových nastaveniach."
+        }
+    }
+}
+
+struct Hint: View {
+    let text: String
+    init(_ t: String) { text = t }
+    var body: some View {
+        Text(text).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Jedna voľba: ovládací prvok + vysvetlenie, čo robí.
+struct SettingRow<Content: View>: View {
+    let hint: String
+    let content: Content
+    init(_ hint: String, @ViewBuilder content: () -> Content) {
+        self.hint = hint
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            content
+            Hint(hint)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var s = Settings.shared
+    @State private var page: SettingsPage = .ai
     @State private var models: [String] = []
     @State private var testResult = ""
     @State private var testing = false
     @State private var mailTest = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Nastavenia").font(.title2).bold()
-
-                GroupBox(label: Text("AI").font(.headline)) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        AIProviderRow()
-                        SecureField("API kľúč", text: $s.groqKey)
-                        HStack {
-                            TextField("Model", text: $s.model)
-                            Button("Načítať modely") {
-                                GroqClient.shared.listModels { r in
-                                    DispatchQueue.main.async {
-                                        if case .success(let m) = r { models = m } else { testResult = "Zoznam modelov sa nepodarilo načítať." }
-                                    }
-                                }
-                            }
-                            if !models.isEmpty {
-                                Picker("", selection: $s.model) {
-                                    ForEach(models, id: \.self) { Text($0).tag($0) }
-                                }.labelsHidden().frame(width: 220)
-                            }
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nastavenia").font(.title2).bold().padding(.bottom, 8).padding(.leading, 6)
+                ForEach(SettingsPage.allCases) { p in
+                    Button(action: { page = p }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: p.symbol).frame(width: 18)
+                                .foregroundColor(page == p ? .white : .accentColor)
+                            Text(p.title).foregroundColor(page == p ? .white : .primary)
+                            Spacer()
                         }
-                        HStack {
-                            Button(testing ? "Testujem…" : "Otestovať spojenie") {
-                                testing = true
-                                GroqClient.shared.chat(system: "Odpovedz jedným slovom.", user: "Povedz: funguje", json: false, temperature: 0) { r in
-                                    DispatchQueue.main.async {
-                                        testing = false
-                                        switch r {
-                                        case .success(let t): testResult = "✅ " + t.trimmed
-                                        case .failure(let e): testResult = "❌ " + e.localizedDescription
-                                        }
-                                    }
-                                }
-                            }.disabled(testing)
-                            Text(testResult).font(.caption).foregroundColor(.secondary)
-                        }
-                    }.padding(6)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(page == p ? Color.accentColor : Color.clear))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(PlainButtonStyle())
                 }
+                Spacer()
+            }
+            .padding(12)
+            .frame(width: 230)
+            .background(Color(NSColor.windowBackgroundColor))
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: page.symbol).font(.title).foregroundColor(.accentColor)
+                        Text(page.title).font(.title).bold()
+                    }
+                    Text(page.intro).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    pageContent
+                }
+                .padding(24)
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
 
-                GroupBox(label: Text("Automatické odpovede").font(.headline)) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Group {
-                        Text("Šablóna – ako a v akom štýle má AI odpovedať za teba:").font(.caption).foregroundColor(.secondary)
-                        TextEditor(text: $s.template)
-                            .font(.body)
-                            .frame(height: 130)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
-                        ForEach(Channel.allCases) { ch in
-                            HStack {
-                                Image(systemName: ch.symbol).foregroundColor(ch.color).frame(width: 20)
-                                Text(ch.title).frame(width: 90, alignment: .leading)
-                                Picker("", selection: Binding(get: { s.mode(ch) }, set: { s.setMode($0, for: ch) })) {
-                                    ForEach(AutoMode.allCases) { m in Text(m.title).tag(m) }
-                                }.labelsHidden().frame(width: 240)
+    @ViewBuilder private var pageContent: some View {
+        switch page {
+        case .ai: aiPage
+        case .replies: repliesPage
+        case .channels: channelsPage
+        case .mail: MailAccountsBox()
+        case .categories: CategoriesBox()
+        case .threads: ThreadsBox()
+        case .updates: UpdateBox()
+        case .permissions: permissionsPage
+        }
+    }
+
+    private var aiPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingRow("Služba, ktorá spracúva správy. Groq je prednastavený a rýchly; OpenAI, OpenRouter alebo Mistral použiješ s vlastným kľúčom. „Vlastný“ = ľubovoľné OpenAI-kompatibilné API.") {
+                AIProviderRow()
+            }
+            SettingRow("Prístupový kľúč k zvolenej službe. Ak je prázdny, použije sa prednastavený kľúč. Ukladá sa do Kľúčenky macOS.") {
+                SecureField("API kľúč", text: $s.groqKey)
+            }
+            SettingRow("Konkrétny jazykový model. Väčší model píše lepšie, menší je rýchlejší. „Načítať modely“ ukáže, čo služba ponúka.") {
+                HStack {
+                    TextField("Model", text: $s.model)
+                    Button("Načítať modely") {
+                        GroqClient.shared.listModels { r in
+                            DispatchQueue.main.async {
+                                if case .success(let m) = r { models = m } else { testResult = "Zoznam modelov sa nepodarilo načítať." }
                             }
                         }
-                        Text("Odporúčanie: začni s „Navrhnúť“ a automatické odosielanie zapni až po otestovaní.")
-                            .font(.caption).foregroundColor(.secondary)
-                        }
-                        Group {
-                        Divider()
-                        Text("Odpovedať len týmto kontaktom (meno / číslo / e-mail, oddelené čiarkou; prázdne = všetkým):")
-                            .font(.caption).foregroundColor(.secondary)
-                        TextField("napr. Mama, +4219, ján", text: $s.allowList)
-                        Text("Nikdy neodpovedať týmto kontaktom:").font(.caption).foregroundColor(.secondary)
-                        TextField("napr. šéf, banka", text: $s.blockList)
-                        }
-                        Group {
-                        Toggle("Pri plne automatickej odpovedi pridať označenie:", isOn: $s.markAuto)
-                        TextField("Označenie", text: $s.autoSignature).disabled(!s.markAuto)
-                        Stepper("Oneskorenie pred odoslaním: \(s.autoDelay) s", value: $s.autoDelay, in: 0...120)
-                        Stepper("Max. automatických odpovedí na kontakt za hodinu: \(s.maxAutoPerHour)", value: $s.maxAutoPerHour, in: 1...20)
-                        Text("Skupinové chaty sa nikdy automaticky neodpisujú.").font(.caption).foregroundColor(.secondary)
-                        }
-                    }.padding(6)
-                }
-
-                GroupBox(label: Text("Kanály a notifikácie").font(.headline)) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Ktoré aplikácie sa majú zobrazovať (platí hneď, bez reštartu):")
-                            .font(.caption).foregroundColor(.secondary)
-                        ForEach(Channel.allCases) { ch in
-                            Toggle(isOn: Binding(get: { s.isEnabled(ch) }, set: { HubStore.shared.setEnabled(ch, $0) })) {
-                                HStack {
-                                    Image(systemName: ch.symbol).foregroundColor(ch.color)
-                                    Text(ch.title)
-                                }
-                            }
-                        }
-                        Toggle("Zobrazovať notifikácie", isOn: $s.notificationsEnabled)
-                        Stepper("Kontrola iMessage každých \(s.pollSeconds) s", value: $s.pollSeconds, in: 5...120, step: 5)
-                        HStack {
-                            Button("Otestovať e-mail") {
-                                mailTest = "Testujem…"
-                                HubStore.shared.testMail { mailTest = $0 }
-                            }
-                            Text(mailTest).font(.caption).foregroundColor(.secondary)
-                        }
-                    }.padding(6)
-                }
-
-                Group {
-                    ThreadsBox()
-                    CategoriesBox()
-                    MailAccountsBox()
-                }
-
-                UpdateBox()
-
-                GroupBox(label: Text("Oprávnenia macOS").font(.headline)) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("iMessage sa číta z databázy Správ, preto je nutný Plný prístup na disk. Odosielanie a e-mail idú cez Automatizáciu.")
-                            .font(.caption).foregroundColor(.secondary)
-                        HStack {
-                            link("Plný prístup na disk", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
-                            link("Automatizácia", "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
-                            link("Kontakty", "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")
-                            link("Notifikácie", "x-apple.systempreferences:com.apple.preference.notifications")
-                        }
-                    }.padding(6)
+                    }
+                    if !models.isEmpty {
+                        Picker("", selection: $s.model) {
+                            ForEach(models, id: \.self) { Text($0).tag($0) }
+                        }.labelsHidden().frame(width: 220)
+                    }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            SettingRow("Pošle AI krátku skúšobnú otázku a ukáže, či kľúč, adresa aj model fungujú.") {
+                HStack {
+                    Button(testing ? "Testujem…" : "Otestovať spojenie") {
+                        testing = true
+                        GroqClient.shared.chat(system: "Odpovedz jedným slovom.", user: "Povedz: funguje", json: false, temperature: 0) { r in
+                            DispatchQueue.main.async {
+                                testing = false
+                                switch r {
+                                case .success(let t): testResult = "✅ " + t.trimmed
+                                case .failure(let e): testResult = "❌ " + e.localizedDescription
+                                }
+                            }
+                        }
+                    }.disabled(testing)
+                    Text(testResult).font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    private var repliesPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingRow("Pokyny pre AI, ako má písať za teba: tón, oslovenie, dĺžka, čo nesmie sľubovať. Platí pre všetky odpovede; kategórie kontaktov môžu pridať vlastné pokyny.") {
+                TextEditor(text: $s.template)
+                    .font(.body)
+                    .frame(height: 130)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
+            }
+            SettingRow("Pre každú aplikáciu: „Vypnuté“ = AI sa správ nedotkne. „Navrhnúť“ = AI pripraví návrh, ty ho schváliš. „Odpovedať automaticky“ = AI odošle sama. Kategória kontaktu môže toto nastavenie prepísať.") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Channel.allCases) { ch in
+                        HStack {
+                            Image(systemName: ch.symbol).foregroundColor(ch.color).frame(width: 20)
+                            Text(ch.title).frame(width: 90, alignment: .leading)
+                            Picker("", selection: Binding(get: { s.mode(ch) }, set: { s.setMode($0, for: ch) })) {
+                                ForEach(AutoMode.allCases) { m in Text(m.title).tag(m) }
+                            }.labelsHidden().frame(width: 240)
+                        }
+                    }
+                }
+            }
+            Group {
+                SettingRow("Ak niečo vyplníš, AI odpovie len týmto kontaktom (meno, číslo alebo e-mail, oddelené čiarkou). Prázdne = všetkým.") {
+                    TextField("napr. Mama, +4219, ján", text: $s.allowList)
+                }
+                SettingRow("Týmto kontaktom AI nikdy neodpovie, ani návrhom.") {
+                    TextField("napr. šéf, banka", text: $s.blockList)
+                }
+                SettingRow("Na koniec automaticky odoslanej správy pridá tento text, aby druhá strana vedela, že odpovedala AI.") {
+                    VStack(alignment: .leading) {
+                        Toggle("Označovať automatické odpovede", isOn: $s.markAuto)
+                        TextField("Označenie", text: $s.autoSignature).disabled(!s.markAuto)
+                    }
+                }
+                SettingRow("Koľko sekúnd počkať pred automatickým odoslaním. Medzitým môžeš odpovedať sám a AI odpoveď zruší.") {
+                    Stepper("Oneskorenie: \(s.autoDelay) s", value: $s.autoDelay, in: 0...120)
+                }
+                SettingRow("Poistka proti zacykleniu: najviac toľko automatických odpovedí jednému kontaktu za hodinu. Skupinové chaty a newslettery sa neodpisujú nikdy.") {
+                    Stepper("Max. za hodinu: \(s.maxAutoPerHour)", value: $s.maxAutoPerHour, in: 1...20)
+                }
+            }
+        }
+    }
+
+    private var channelsPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingRow("Zapnuté aplikácie sa zobrazia v ľavom menu a ich správy v schránke. Zmena platí hneď.") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Channel.allCases) { ch in
+                        Toggle(isOn: Binding(get: { s.isEnabled(ch) }, set: { HubStore.shared.setEnabled(ch, $0) })) {
+                            HStack {
+                                Image(systemName: ch.symbol).foregroundColor(ch.color)
+                                Text(ch.title)
+                            }
+                        }
+                    }
+                }
+            }
+            SettingRow("Systémové upozornenie pri novej správe. Pri kontaktoch v zamknutej kategórii sa nezobrazí meno ani text.") {
+                Toggle("Zobrazovať notifikácie", isOn: $s.notificationsEnabled)
+            }
+            SettingRow("Ako často Hub pozerá nové správy v iMessage, SMS a e-maile. Kratší čas = rýchlejšie, ale viac práce pre Mac.") {
+                Stepper("Kontrola každých \(s.pollSeconds) s", value: $s.pollSeconds, in: 5...120, step: 5)
+            }
+            SettingRow("Over, či Hub vidí poštu z aplikácie Mail (ak ju používaš popri IMAP účtoch).") {
+                HStack {
+                    Button("Otestovať Apple Mail") {
+                        mailTest = "Testujem…"
+                        HubStore.shared.testMail { mailTest = $0 }
+                    }
+                    Text(mailTest).font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    private var permissionsPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingRow("Potrebné na čítanie iMessage a SMS (databáza aplikácie Správy). Pridaj Message Hub do zoznamu a zapni ho.") {
+                link("Plný prístup na disk", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+            }
+            SettingRow("Potrebné na odosielanie cez Správy a čítanie aplikácie Mail. macOS sa spýta pri prvom použití.") {
+                link("Automatizácia", "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+            }
+            SettingRow("Aby Hub ukazoval mená namiesto čísel a adries.") {
+                link("Kontakty", "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")
+            }
+            SettingRow("Aby Hub mohol zobrazovať upozornenia a počet na ikone v Docku.") {
+                link("Notifikácie", "x-apple.systempreferences:com.apple.preference.notifications")
+            }
         }
     }
 
