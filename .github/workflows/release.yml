@@ -13,7 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: ./build.sh
+        shell: bash
+        run: |
+          set +e
+          ./build.sh 2>&1 | tee build.log
+          CODE=${PIPESTATUS[0]}
+          if [ "$CODE" != "0" ]; then
+            MSG=$( (grep -E "error:|error " build.log | head -25; echo ---; tail -15 build.log) | sed 's/%/%25/g' )
+            echo "::error title=build failed::${MSG//$'\n'/%0A}"
+            exit 1
+          fi
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
