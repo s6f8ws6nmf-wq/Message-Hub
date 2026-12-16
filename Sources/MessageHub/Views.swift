@@ -7,11 +7,14 @@ struct ContentView: View {
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
 
+    @State private var sideW: CGFloat = DragDivider.saved("sidebarWidth", 220)
+
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             if store.sidebarVisible {
                 SidebarView()
-                    .frame(minWidth: 170, idealWidth: 220, maxWidth: 380)
+                    .frame(width: sideW)
+                DragDivider(width: $sideW, minW: 170, maxW: 380, key: "sidebarWidth")
             }
             ZStack {
                 // Webové kanály zostávajú stále načítané (kvôli notifikáciám a badge)
@@ -341,8 +344,10 @@ struct InboxView: View {
         .frame(width: 140)
     }
 
+    @State private var listW: CGFloat = DragDivider.saved("inboxListWidth", 420)
+
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             VStack(spacing: 0) {
                 toolbarRow
                 chipsRow
@@ -383,7 +388,8 @@ struct InboxView: View {
                     }
                 }
             }
-            .frame(minWidth: 280, idealWidth: 420, maxWidth: 800)
+            .frame(width: listW)
+            DragDivider(width: $listW, minW: 280, maxW: 800, key: "inboxListWidth")
             Group {
             if let sel = store.selectedID, sel.hasPrefix("thread:"),
                let t = ContactThread.group(store.all).first(where: { $0.id == sel }) {
@@ -882,8 +888,10 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var mailTest = ""
 
+    @State private var setW: CGFloat = DragDivider.saved("settingsListWidth", 230)
+
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Nastavenia").font(.title2).bold().padding(.bottom, 8).padding(.leading, 6)
                 ForEach(SettingsPage.allCases) { p in
@@ -902,8 +910,9 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(12)
-            .frame(minWidth: 180, idealWidth: 230, maxWidth: 360)
+            .frame(width: setW)
             .background(Color(NSColor.windowBackgroundColor))
+            DragDivider(width: $setW, minW: 180, maxW: 360, key: "settingsListWidth")
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -1609,5 +1618,43 @@ struct MailAttachmentsBox: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Meniteľná šírka stĺpcov
+
+/// Deliaca čiara, ktorú možno ťahať. Šírka sa uloží a nezmení sa pri prepínaní správ.
+struct DragDivider: View {
+    @Binding var width: CGFloat
+    let minW: CGFloat
+    let maxW: CGFloat
+    let key: String
+    @State private var start: CGFloat?
+
+    static func saved(_ key: String, _ def: CGFloat) -> CGFloat {
+        let v = UserDefaults.standard.double(forKey: key)
+        return v > 0 ? CGFloat(v) : def
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(Color(NSColor.separatorColor))
+            .frame(width: 1)
+            .padding(.horizontal, 3)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { v in
+                        if start == nil { start = width }
+                        width = min(maxW, max(minW, (start ?? width) + v.translation.width))
+                    }
+                    .onEnded { _ in
+                        start = nil
+                        UserDefaults.standard.set(Double(width), forKey: key)
+                    }
+            )
     }
 }
