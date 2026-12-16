@@ -68,6 +68,8 @@ final class HubStore: ObservableObject {
     @Published var summaryBusy = false
     @Published var summaryError: String?
     @Published var selectedID: String?
+    /// Stiahnuté prílohy e-mailov (id konverzácie -> súbory)
+    @Published var mailAttachments: [String: [Attachment]] = [:]
     /// Skryté konverzácie: id -> podpis poslednej správy (po novej správe sa konverzácia vráti).
     @Published private(set) var hidden: [String: String] = (UserDefaults.standard.dictionary(forKey: "hiddenConvs") as? [String: String]) ?? [:]
 

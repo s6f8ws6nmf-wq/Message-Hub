@@ -533,17 +533,25 @@ struct ConversationDetail: View {
                                 if conv.isGroup && !l.fromMe, let s = l.sender {
                                     Text(s).font(.caption).foregroundColor(.secondary)
                                 }
-                                Text(l.text)
-                                    .padding(8)
-                                    .foregroundColor(l.fromMe ? .white : .primary)
-                                    .background(l.fromMe ? conv.channel.color : Color.gray.opacity(0.2))
-                                    .cornerRadius(10)
+                                if !l.attachments.isEmpty {
+                                    AttachmentStrip(items: l.attachments)
+                                }
+                                if !l.text.isEmpty || l.attachments.isEmpty {
+                                    Text(l.text)
+                                        .padding(8)
+                                        .foregroundColor(l.fromMe ? .white : .primary)
+                                        .background(l.fromMe ? conv.channel.color : Color.gray.opacity(0.2))
+                                        .cornerRadius(10)
+                                }
                             }
                             if !l.fromMe { Spacer(minLength: 60) }
                         }
                     }
+                    if conv.hasAttachments && conv.key.hasPrefix("imap:") {
+                        MailAttachmentsBox(conv: conv)
+                    }
                     if conv.channel.isWeb {
-                        Text("Zobrazený je len náhľad poslednej správy. Celý chat nájdeš v paneli \(conv.channel.title).")
+                        Text("Zobrazený je len náhľad poslednej správy. Prílohy, obrázky a videá nájdeš priamo v paneli \(conv.channel.title).")
                             .font(.caption).foregroundColor(.secondary).padding(.top, 6)
                     }
                 }.padding(12)
@@ -1351,11 +1359,16 @@ struct ThreadDetail: View {
                         if !it.line.fromMe {
                             Image(systemName: it.channel.symbol).font(.caption).foregroundColor(it.channel.color)
                         }
-                        Text(it.line.text)
-                            .padding(8)
-                            .foregroundColor(it.line.fromMe ? .white : .primary)
-                            .background(it.line.fromMe ? it.channel.color : Color.gray.opacity(0.2))
-                            .cornerRadius(10)
+                        VStack(alignment: .leading, spacing: 4) {
+                            if !it.line.attachments.isEmpty { AttachmentStrip(items: it.line.attachments) }
+                            if !it.line.text.isEmpty || it.line.attachments.isEmpty {
+                                Text(it.line.text)
+                                    .padding(8)
+                                    .foregroundColor(it.line.fromMe ? .white : .primary)
+                                    .background(it.line.fromMe ? it.channel.color : Color.gray.opacity(0.2))
+                                    .cornerRadius(10)
+                            }
+                        }
                         if it.line.fromMe {
                             Image(systemName: it.channel.symbol).font(.caption).foregroundColor(it.channel.color)
                         }
@@ -1450,5 +1463,117 @@ struct ChannelDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         dragging = nil
         return true
+    }
+}
+
+// MARK: - Prílohy
+
+/// Obrázky ako náhľady, videá a súbory ako klikateľné štítky. Klik otvorí súbor v predvolenej appke.
+struct AttachmentStrip: View {
+    let items: [Attachment]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items, id: \.path) { a in
+                AttachmentItem(a: a)
+            }
+        }
+    }
+}
+
+struct AttachmentItem: View {
+    let a: Attachment
+    @State private var image: NSImage?
+
+    private var exists: Bool { return FileManager.default.fileExists(atPath: a.path) }
+
+    var body: some View {
+        Group {
+            if a.isImage, let img = image {
+                Image(nsImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 260, maxHeight: 260)
+                    .cornerRadius(10)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: a.isVideo ? "play.rectangle.fill" : (a.isImage ? "photo" : "doc.fill"))
+                        .font(.title2)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.name).lineLimit(1)
+                        Text(exists ? (a.isVideo ? "Video · klikni na prehranie" : "Klikni na otvorenie") : "Súbor nie je na tomto Macu (ešte sa nestiahol)")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: 280, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.gray.opacity(0.15)))
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { open() }
+        .contextMenu {
+            Button("Otvoriť") { open() }
+            Button("Ukázať vo Finderi") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: a.path)]) }
+            Button("Uložiť do Stiahnutých") { saveToDownloads() }
+        }
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        guard a.isImage, image == nil, exists else { return }
+        let p = a.path
+        DispatchQueue.global(qos: .utility).async {
+            let img = NSImage(contentsOfFile: p)
+            DispatchQueue.main.async { image = img }
+        }
+    }
+
+    private func open() {
+        guard exists else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: a.path))
+    }
+
+    private func saveToDownloads() {
+        let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").appendingPathComponent(a.name)
+        try? FileManager.default.copyItem(at: URL(fileURLWithPath: a.path), to: dst)
+        NSWorkspace.shared.activateFileViewerSelecting([dst])
+    }
+}
+
+/// E-mail s prílohami: stiahne ich na požiadanie a zobrazí.
+struct MailAttachmentsBox: View {
+    let conv: Conversation
+    @ObservedObject var store = HubStore.shared
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let list = store.mailAttachments[conv.id] {
+                AttachmentStrip(items: list)
+            } else {
+                Button(action: download) {
+                    Label(busy ? "Sťahujem prílohy…" : "Stiahnuť prílohy", systemImage: "paperclip")
+                }.disabled(busy)
+                if !error.isEmpty { Text(error).font(.caption).foregroundColor(.red) }
+            }
+        }.padding(.top, 6)
+    }
+
+    private func download() {
+        busy = true
+        error = ""
+        let c = conv
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = ImapService.shared.downloadAttachments(conv: c)
+            DispatchQueue.main.async {
+                busy = false
+                switch r {
+                case .success(let list): store.mailAttachments[c.id] = list
+                case .failure(let e): error = e.localizedDescription
+                }
+            }
+        }
     }
 }

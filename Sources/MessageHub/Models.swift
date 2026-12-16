@@ -44,6 +44,23 @@ struct ChatLine: Hashable {
     var text: String
     var date: Date?
     var sender: String?
+    var attachments: [Attachment] = []
+}
+
+/// Príloha správy (obrázok, video, súbor). `path` = súbor na disku.
+struct Attachment: Hashable {
+    var name: String
+    var path: String
+    var mime: String
+
+    var isImage: Bool {
+        let e = (path as NSString).pathExtension.lowercased()
+        return mime.hasPrefix("image/") || ["jpg", "jpeg", "png", "gif", "heic", "heif", "tiff", "webp"].contains(e)
+    }
+    var isVideo: Bool {
+        let e = (path as NSString).pathExtension.lowercased()
+        return mime.hasPrefix("video/") || ["mov", "mp4", "m4v", "avi"].contains(e)
+    }
 }
 
 struct Conversation: Identifiable, Hashable {
@@ -62,6 +79,7 @@ struct Conversation: Identifiable, Hashable {
     var fallbackHandle: String = ""
     var accountLabel: String = ""
     var isBulk: Bool = false
+    var hasAttachments: Bool = false
 
     var id: String { channel.rawValue + ":" + key }
     var needsReply: Bool { !lastFromMe }

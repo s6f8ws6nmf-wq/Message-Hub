@@ -169,6 +169,27 @@ final class IMessageService {
             chats[guid, default: []].append(row)
         }
 
+        // prílohy k správam (obrázky, videá, súbory) – súbory sú v ~/Library/Messages/Attachments
+        var atts: [Int64: [Attachment]] = [:]
+        let ids = order.flatMap { (chats[$0] ?? []).prefix(14).map { String($0.rowid) } }
+        if !ids.isEmpty {
+            let asql = """
+            SELECT maj.message_id, a.filename, a.mime_type, a.transfer_name
+            FROM message_attachment_join maj JOIN attachment a ON a.ROWID = maj.attachment_id
+            WHERE maj.message_id IN (\(ids.joined(separator: ",")))
+            """
+            var ast: OpaquePointer?
+            if sqlite3_prepare_v2(db, asql, -1, &ast, nil) == SQLITE_OK {
+                while sqlite3_step(ast) == SQLITE_ROW {
+                    let path = (col(ast, 1) as NSString).expandingTildeInPath
+                    if path.isEmpty { continue }
+                    let name = col(ast, 3).isEmpty ? (path as NSString).lastPathComponent : col(ast, 3)
+                    atts[sqlite3_column_int64(ast, 0), default: []].append(Attachment(name: name, path: path, mime: col(ast, 2)))
+                }
+                sqlite3_finalize(ast)
+            }
+        }
+
         var result: [Conversation] = []
         for guid in order {
             guard let rowsDesc = chats[guid], let newest = rowsDesc.first else { continue }
@@ -184,7 +205,12 @@ final class IMessageService {
             }
             let lines = rows.map { r -> ChatLine in
                 let sender: String? = (r.fromMe || r.handle.isEmpty) ? nil : ContactResolver.shared.name(for: r.handle)
-                return ChatLine(fromMe: r.fromMe, text: r.text, date: r.date, sender: sender)
+                let a = atts[r.rowid] ?? []
+                var text = r.text
+                if !a.isEmpty {
+                    text = text.replacingOccurrences(of: "[príloha]", with: "").trimmed
+                }
+                return ChatLine(fromMe: r.fromMe, text: text, date: r.date, sender: sender, attachments: a)
             }
             let unread = rowsDesc.filter { !$0.fromMe && !$0.read }.count
             var conv = Conversation(channel: .imessage, key: guid, title: title, isGroup: isGroup,

@@ -135,6 +135,7 @@ final class ImapService {
         conv.fallbackHandle = m.messageID
         conv.accountLabel = a.email
         conv.isBulk = m.bulk
+        conv.hasAttachments = m.hasAttachments
         return conv
     }
 
@@ -160,6 +161,39 @@ final class ImapService {
             i += 1
         }
         return res
+    }
+
+    // MARK: - Prílohy
+
+    /// Stiahne celý e-mail, uloží prílohy do ~/Downloads/Message Hub/<predmet>/ a vráti ich zoznam.
+    func downloadAttachments(conv: Conversation) -> Result<[Attachment], Error> {
+        let comps = conv.key.components(separatedBy: ":")
+        guard comps.count >= 3, let a = AccountStore.shared.account(comps[1]), let uid = Int(comps[2]),
+              let pw = Keychain.get(a.id) else {
+            return .failure(HubError(message: "Účet pre túto správu už neexistuje."))
+        }
+        let (url, extra) = imapURL(a)
+        let data: Data
+        switch runCurl([url, "-X", "UID FETCH \(uid) (BODY.PEEK[])"] + extra, user: a.username, pass: pw) {
+        case .failure(let e): return .failure(e)
+        case .success(let d): data = d
+        }
+        guard let raw = ImapService.literals(data).first else { return .failure(HubError(message: "Správu sa nepodarilo stiahnuť.")) }
+        let parts = MimeParser.attachments(raw)
+        if parts.isEmpty { return .failure(HubError(message: "Správa nemá prílohy.")) }
+
+        let safe = (conv.subject ?? "e-mail").components(separatedBy: CharacterSet(charactersIn: "/:\\?%*|\"<>")).joined(separator: "-").clipped(60)
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Downloads/Message Hub/\(safe) (\(uid))", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var out: [Attachment] = []
+        for (i, p) in parts.enumerated() {
+            var name = p.name.isEmpty ? "priloha-\(i + 1)" : p.name
+            name = name.replacingOccurrences(of: "/", with: "-")
+            let f = dir.appendingPathComponent(name)
+            if (try? p.data.write(to: f)) != nil { out.append(Attachment(name: name, path: f.path, mime: p.mime)) }
+        }
+        return .success(out)
     }
 
     // MARK: - Zmazanie
@@ -248,6 +282,7 @@ struct ParsedMail {
     var date: Date?
     var body = ""
     var bulk = false
+    var hasAttachments = false
 }
 
 enum MimeParser {
@@ -409,6 +444,49 @@ enum MimeParser {
         return decodeLeaf(headers: headers, body: body).0
     }
 
+    /// Všetky prílohy (aj vložené obrázky) z celej správy.
+    static func attachments(_ raw: Data) -> [(name: String, mime: String, data: Data)] {
+        let s = latin(raw).replacingOccurrences(of: "\r\n", with: "\n")
+        guard let split = s.range(of: "\n\n") else { return [] }
+        let h = parseHeaders(String(s[s.startIndex..<split.lowerBound]))
+        var out: [(name: String, mime: String, data: Data)] = []
+        collect(headers: h, body: String(s[split.upperBound...]), depth: 0, into: &out)
+        return out
+    }
+
+    private static func collect(headers h: [String: String], body: String, depth: Int, into out: inout [(name: String, mime: String, data: Data)]) {
+        let ctRaw = h["content-type"] ?? "text/plain"
+        let ct = ctRaw.lowercased()
+        if ct.hasPrefix("multipart/"), depth < 6, let boundary = param(ctRaw, "boundary") {
+            for chunk in body.components(separatedBy: "--" + boundary).dropFirst() {
+                var part = chunk
+                if part.hasPrefix("--") { break }
+                if part.hasPrefix("\n") { part.removeFirst() }
+                guard let r = part.range(of: "\n\n") else { continue }
+                collect(headers: parseHeaders(String(part[part.startIndex..<r.lowerBound])),
+                        body: String(part[r.upperBound...]), depth: depth + 1, into: &out)
+            }
+            return
+        }
+        let disp = h["content-disposition"] ?? ""
+        let fname = param(disp, "filename") ?? param(ctRaw, "name") ?? ""
+        let isAttachment = disp.lowercased().hasPrefix("attachment") || !fname.isEmpty
+            || (!ct.hasPrefix("text/") && !ct.hasPrefix("multipart/"))
+        guard isAttachment else { return }
+        let cte = (h["content-transfer-encoding"] ?? "").lowercased().trimmed
+        let rawData = body.data(using: .isoLatin1) ?? Data()
+        var data = rawData
+        if cte == "base64" {
+            let b = (String(data: rawData, encoding: .ascii) ?? "").filter { !$0.isWhitespace }
+            data = Data(base64Encoded: String(b.prefix(b.count - b.count % 4))) ?? Data()
+        } else if cte == "quoted-printable" {
+            data = qpDecode(rawData)
+        }
+        if data.isEmpty { return }
+        let mime = ct.components(separatedBy: ";").first?.trimmed ?? "application/octet-stream"
+        out.append((name: decodeWords(fname), mime: mime, data: data))
+    }
+
     static func parse(header: Data, text: Data) -> ParsedMail {
         let h = parseHeaders(latin(header))
         var m = ParsedMail()
@@ -425,6 +503,9 @@ enum MimeParser {
                 if let parsed = df.date(from: cleaned) { m.date = parsed; break }
             }
         }
+        let ctype = (h["content-type"] ?? "").lowercased()
+        m.hasAttachments = ctype.hasPrefix("multipart/mixed") || ctype.hasPrefix("application/")
+            || latin(text).lowercased().contains("content-disposition: attachment")
         let precedence = (h["precedence"] ?? "").lowercased()
         m.bulk = h["list-unsubscribe"] != nil || h["list-id"] != nil
             || precedence == "bulk" || precedence == "list" || precedence == "junk"
