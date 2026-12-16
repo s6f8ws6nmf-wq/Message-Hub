@@ -7,6 +7,12 @@ cd "$(dirname "$0")"
 APP="build/Message Hub.app"
 ARCHS=""
 [ "${UNIVERSAL:-0}" = "1" ] && ARCHS="--arch arm64 --arch x86_64"
+# Prednastavený AI kľúč sa vloží len pri builde (z GitHub Secrets / premennej prostredia), nikdy nie do repozitára.
+if [ -n "${GROQ_API_KEY:-}" ]; then
+  cp Sources/MessageHub/Config.swift build-config.bak
+  trap 'mv -f build-config.bak Sources/MessageHub/Config.swift' EXIT
+  sed -i '' "s|static let groqAPIKey = \"\"|static let groqAPIKey = \"${GROQ_API_KEY}\"|" Sources/MessageHub/Config.swift
+fi
 if swift build -c release $ARCHS; then
   BIN="$(swift build -c release $ARCHS --show-bin-path)/MessageHub"
 else

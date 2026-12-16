@@ -29,6 +29,8 @@ final class Settings: ObservableObject {
     /// Groq kľúč je v Kľúčenke macOS (nie v nastaveniach, nie v kóde).
     @Published var groqKey: String { didSet { Keychain.set(groqKey, for: "groqAPIKey") } }
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
+    /// OpenAI-kompatibilné API (Groq, OpenAI, OpenRouter, vlastné).
+    @Published var aiBaseURL: String { didSet { d.set(aiBaseURL, forKey: "aiBaseURL") } }
     @Published var template: String { didSet { d.set(template, forKey: "template") } }
     @Published var allowList: String { didSet { d.set(allowList, forKey: "allowList") } }
     @Published var blockList: String { didSet { d.set(blockList, forKey: "blockList") } }
@@ -57,6 +59,7 @@ final class Settings: ObservableObject {
         d.removeObject(forKey: "groqKey")
         groqKey = savedKey.trimmed.isEmpty ? Config.groqAPIKey : savedKey
         model = d.string(forKey: "model") ?? Config.defaultModel
+        aiBaseURL = d.string(forKey: "aiBaseURL") ?? "https://api.groq.com/openai/v1"
         template = d.string(forKey: "template") ?? Settings.defaultTemplate
         allowList = d.string(forKey: "allowList") ?? ""
         blockList = d.string(forKey: "blockList") ?? ""

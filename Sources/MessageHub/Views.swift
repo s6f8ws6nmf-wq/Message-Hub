@@ -740,9 +740,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Nastavenia").font(.title2).bold()
 
-                GroupBox(label: Text("Groq AI").font(.headline)) {
+                GroupBox(label: Text("AI").font(.headline)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        SecureField("API kľúč (gsk_…)", text: $s.groqKey)
+                        AIProviderRow()
+                        SecureField("API kľúč", text: $s.groqKey)
                         HStack {
                             TextField("Model", text: $s.model)
                             Button("Načítať modely") {
@@ -1229,6 +1230,33 @@ struct ThreadsBox: View {
                     }
                 }
             }.padding(6)
+        }
+    }
+}
+
+struct AIProviderRow: View {
+    @ObservedObject var s = Settings.shared
+    static let presets: [(String, String, String)] = [
+        ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+        ("OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct"),
+        ("Mistral", "https://api.mistral.ai/v1", "mistral-small-latest")
+    ]
+
+    var body: some View {
+        HStack {
+            Picker("Poskytovateľ", selection: Binding(get: {
+                Self.presets.first { $0.1 == s.aiBaseURL }?.1 ?? "custom"
+            }, set: { url in
+                if let p = Self.presets.first(where: { $0.1 == url }) {
+                    s.aiBaseURL = p.1
+                    s.model = p.2
+                }
+            })) {
+                ForEach(Self.presets, id: \.1) { p in Text(p.0).tag(p.1) }
+                Text("Vlastný").tag("custom")
+            }.frame(width: 240)
+            TextField("Adresa API", text: $s.aiBaseURL)
         }
     }
 }

@@ -24,7 +24,7 @@ final class GroqClient {
         guard !key.isEmpty else {
             completion(.failure(HubError(message: "Chýba Groq API kľúč (Nastavenia)."))); return
         }
-        guard let url = URL(string: Config.groqEndpoint) else {
+        guard let url = URL(string: Settings.shared.aiBaseURL.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions") else {
             completion(.failure(HubError(message: "Neplatná adresa Groq API."))); return
         }
         var req = URLRequest(url: url)
@@ -76,7 +76,7 @@ final class GroqClient {
 
     func listModels(completion: @escaping (Result<[String], Error>) -> Void) {
         let key = Settings.shared.groqKey.trimmed
-        guard let url = URL(string: Config.groqModelsEndpoint) else { return }
+        guard let url = URL(string: Settings.shared.aiBaseURL.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/models") else { return }
         var req = URLRequest(url: url)
         req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 20
