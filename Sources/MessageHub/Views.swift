@@ -202,6 +202,7 @@ struct InboxView: View {
     @ObservedObject var store = HubStore.shared
     @ObservedObject var settings = Settings.shared
     @ObservedObject var cats = CategoryStore.shared
+    @ObservedObject var links = ContactLinks.shared
     @State private var catFilter = "all"
     @State private var onlyNeeds = true
     @State private var query = ""
@@ -267,6 +268,13 @@ struct InboxView: View {
         }
     }
 
+    private func threadRowConv(_ t: ContactThread) -> Conversation {
+        var c = t.latest
+        c.title = t.name
+        c.unread = t.unread
+        return c
+    }
+
     private var catPicker: some View {
         Picker("", selection: $catFilter) {
             Text("Všetky kategórie").tag("all")
@@ -302,10 +310,18 @@ struct InboxView: View {
                 } else {
                     ScrollView {
                       LazyVStack(spacing: 4) {
-                        ForEach(filtered) { c in
-                            ConversationRow(c: c, selected: store.selectedID == c.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture { store.selectedID = c.id }
+                        if links.enabled {
+                            ForEach(ContactThread.group(filtered)) { t in
+                                ConversationRow(c: threadRowConv(t), selected: store.selectedID == t.id, channels: t.channels)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { store.selectedID = t.id }
+                            }
+                        } else {
+                            ForEach(filtered) { c in
+                                ConversationRow(c: c, selected: store.selectedID == c.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { store.selectedID = c.id }
+                            }
                         }
                       }.padding(8)
                     }
@@ -313,7 +329,10 @@ struct InboxView: View {
             }
             .frame(width: 420)
             Divider()
-            if let sel = store.selectedID, let c = store.all.first(where: { $0.id == sel }) {
+            if let sel = store.selectedID, sel.hasPrefix("thread:"),
+               let t = ContactThread.group(store.all).first(where: { $0.id == sel }) {
+                ThreadDetail(thread: t).id(t.id)
+            } else if let sel = store.selectedID, let c = store.all.first(where: { $0.id == sel }) {
                 ConversationDetail(conv: c).id(c.id)
             } else {
                 VStack {
@@ -329,6 +348,7 @@ struct InboxView: View {
 struct ConversationRow: View {
     let c: Conversation
     let selected: Bool
+    var channels: [Channel] = []
     @ObservedObject var cats = CategoryStore.shared
     var isNew: Bool { return c.unread > 0 }
     var concealed: Bool { return cats.isConcealed(c) }
@@ -345,6 +365,7 @@ struct ConversationRow: View {
         if c.channel == .imessage {
             if c.key.hasPrefix("SMS;") { s = "SMS" } else if c.key.hasPrefix("RCS;") { s = "RCS" }
         }
+        if channels.count > 1 { s = channels.map { $0.title }.joined(separator: " + ") }
         if let cat = cats.category(for: c), !concealed { s += " · " + cat.name }
         if !c.accountLabel.isEmpty { s += " · " + c.accountLabel }
         if c.isGroup { s += " · skupina" }
@@ -402,6 +423,7 @@ struct ConversationRow: View {
 
 struct ConversationDetail: View {
     let conv: Conversation
+    var showMessages: Bool = true
     @ObservedObject var store = HubStore.shared
     @ObservedObject var cats = CategoryStore.shared
     @State private var text = ""
@@ -424,8 +446,10 @@ struct ConversationDetail: View {
             } else {
                 header
                 Divider()
-                messages
-                Divider()
+                if showMessages {
+                    messages
+                    Divider()
+                }
                 composer
             }
         }
@@ -445,6 +469,7 @@ struct ConversationDetail: View {
                 }
                 Spacer()
                 CategoryMenu(conv: conv)
+                MergeMenu(conv: conv)
                 Button("Skryť") { store.hide(conv) }
                     .help("Skryje konverzáciu z Hubu (v pôvodnej appke ostáva). Po novej správe sa vráti.")
                 if conv.key.hasPrefix("imap:") {
@@ -814,6 +839,7 @@ struct SettingsView: View {
                 }
 
                 Group {
+                    ThreadsBox()
                     CategoriesBox()
                     MailAccountsBox()
                 }
@@ -1064,6 +1090,145 @@ struct Avatar: View {
                 .background(Circle().fill(channel.color))
                 .overlay(Circle().stroke(Color(NSColor.windowBackgroundColor), lineWidth: 2))
                 .offset(x: 3, y: 3)
+        }
+    }
+}
+
+// MARK: - Vlákna podľa kontaktu
+
+struct MergeMenu: View {
+    let conv: Conversation
+    @ObservedObject var store = HubStore.shared
+    @ObservedObject var links = ContactLinks.shared
+
+    private var names: [String] {
+        let me = links.canonical(conv).lowercased()
+        var seen = Set<String>()
+        var out: [String] = []
+        for c in store.all where !c.isGroup {
+            let n = links.canonical(c)
+            if n.lowercased() == me || seen.contains(n.lowercased()) { continue }
+            seen.insert(n.lowercased())
+            out.append(n)
+        }
+        return Array(out.sorted().prefix(60))
+    }
+
+    var body: some View {
+        Menu {
+            if links.isLinked(conv) {
+                Button("Oddeliť od „\(links.canonical(conv))“") { links.unlink(links.alias(conv)) }
+            }
+            ForEach(names, id: \.self) { n in
+                Button(n) { links.link(conv, to: n) }
+            }
+        } label: {
+            Image(systemName: "person.2")
+        }
+        .frame(width: 44)
+        .help("Zlúčiť tento kontakt s iným do jedného vlákna")
+    }
+}
+
+struct ThreadDetail: View {
+    let thread: ContactThread
+    @ObservedObject var store = HubStore.shared
+    @ObservedObject var cats = CategoryStore.shared
+    @State private var replyID: String = ""
+
+    private struct Item: Identifiable {
+        let id: Int
+        let line: ChatLine
+        let channel: Channel
+        let date: Date
+    }
+
+    private var items: [Item] {
+        var out: [(ChatLine, Channel, Date)] = []
+        for c in thread.convs {
+            for l in c.lines { out.append((l, c.channel, l.date ?? c.lastDate)) }
+        }
+        out.sort { $0.2 < $1.2 }
+        return out.suffix(80).enumerated().map { Item(id: $0.offset, line: $0.element.0, channel: $0.element.1, date: $0.element.2) }
+    }
+
+    private var replyConv: Conversation {
+        return thread.convs.first { $0.id == replyID } ?? thread.convs.first { !$0.lastFromMe } ?? thread.latest
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if thread.convs.contains(where: { cats.isConcealed($0) }) {
+                LockedView(category: cats.category(for: thread.latest)?.name ?? "")
+            } else {
+                timeline
+                Divider()
+                replyPicker
+                ConversationDetail(conv: replyConv, showMessages: false).id(replyConv.id)
+                    .frame(height: 300)
+            }
+        }
+    }
+
+    private var timeline: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(thread.name).font(.title3).bold().padding(.bottom, 4)
+                ForEach(items) { it in
+                    HStack(alignment: .bottom, spacing: 6) {
+                        if it.line.fromMe { Spacer(minLength: 60) }
+                        if !it.line.fromMe {
+                            Image(systemName: it.channel.symbol).font(.caption).foregroundColor(it.channel.color)
+                        }
+                        Text(it.line.text)
+                            .padding(8)
+                            .foregroundColor(it.line.fromMe ? .white : .primary)
+                            .background(it.line.fromMe ? it.channel.color : Color.gray.opacity(0.2))
+                            .cornerRadius(10)
+                        if it.line.fromMe {
+                            Image(systemName: it.channel.symbol).font(.caption).foregroundColor(it.channel.color)
+                        }
+                        if !it.line.fromMe { Spacer(minLength: 60) }
+                    }
+                }
+            }.padding(12)
+        }
+    }
+
+    private var replyPicker: some View {
+        HStack {
+            Text("Odpovedať cez:").font(.callout)
+            Picker("", selection: Binding(get: { replyConv.id }, set: { replyID = $0 })) {
+                ForEach(thread.convs) { c in
+                    Text(c.channel.title + (c.accountLabel.isEmpty ? "" : " · " + c.accountLabel)).tag(c.id)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 260)
+            Spacer()
+        }.padding(.horizontal, 12).padding(.top, 8)
+    }
+}
+
+struct ThreadsBox: View {
+    @ObservedObject var links = ContactLinks.shared
+
+    var body: some View {
+        GroupBox(label: Text("Vlákna podľa kontaktu").font(.headline)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Zlučovať správy od rovnakého kontaktu do jedného vlákna", isOn: $links.enabled)
+                Text("Automaticky sa zlúčia kanály s rovnakým menom (z Kontaktov). Iné mená prepojíš v konverzácii tlačidlom s dvoma postavami.")
+                    .font(.caption).foregroundColor(.secondary)
+                ForEach(links.links.keys.sorted(), id: \.self) { k in
+                    HStack {
+                        Text(k).foregroundColor(.secondary)
+                        Image(systemName: "arrow.right")
+                        Text(links.links[k] ?? "")
+                        Spacer()
+                        Button("Oddeliť") { links.unlink(k) }
+                    }
+                }
+            }.padding(6)
         }
     }
 }

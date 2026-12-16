@@ -75,7 +75,7 @@ final class CategoryStore: ObservableObject {
 
     /// Kontakt sa páruje podľa mena – rovnaký človek tak má kategóriu na všetkých kanáloch.
     func personKey(_ c: Conversation) -> String {
-        return c.title.trimmed.lowercased()
+        return ContactLinks.shared.canonical(c).trimmed.lowercased()
     }
 
     func category(for c: Conversation) -> ContactCategory? {
