@@ -13,6 +13,10 @@ final class HubStore: ObservableObject {
     let settings = Settings.shared
 
     @Published var pane: Pane = .inbox
+    /// Ľavý panel sa dá skryť (⌃⌘S alebo tlačidlo v schránke).
+    @Published var sidebarVisible: Bool = UserDefaults.standard.object(forKey: "sidebarVisible") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sidebarVisible, forKey: "sidebarVisible") }
+    }
     /// Filter schránky: "all" alebo Channel.rawValue (vyberá sa v ľavom menu).
     @Published var channelFilter: String = "all"
     /// Poradie kanálov v ľavom menu (meniteľné ťahaním).

@@ -8,10 +8,11 @@ struct ContentView: View {
     @ObservedObject var settings = Settings.shared
 
     var body: some View {
-        HStack(spacing: 0) {
-            SidebarView()
-                .frame(width: 210)
-            Divider()
+        HSplitView {
+            if store.sidebarVisible {
+                SidebarView()
+                    .frame(minWidth: 170, idealWidth: 220, maxWidth: 380)
+            }
             ZStack {
                 // Webové kanály zostávajú stále načítané (kvôli notifikáciám a badge)
                 WebHostView(channel: .whatsapp, enabled: settings.whatsappEnabled)
@@ -25,8 +26,9 @@ struct ContentView: View {
                     .allowsHitTesting(store.pane == .telegram)
                 paneContent
             }
+            .frame(minWidth: 560)
         }
-        .frame(minWidth: 1000, minHeight: 640)
+        .frame(minWidth: 700, minHeight: 500)
     }
 
     @ViewBuilder
@@ -242,6 +244,9 @@ struct InboxView: View {
 
     private var toolbarRow: some View {
         HStack(spacing: 8) {
+            Button(action: { store.sidebarVisible.toggle() }) { Image(systemName: "sidebar.left") }
+                .buttonStyle(PlainButtonStyle())
+                .help(store.sidebarVisible ? "Skryť bočný panel (⌃⌘S)" : "Zobraziť bočný panel (⌃⌘S)")
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                 TextField("Hľadať v správach", text: $query)
@@ -303,7 +308,7 @@ struct InboxView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HSplitView {
             VStack(spacing: 0) {
                 toolbarRow
                 chipsRow
@@ -344,8 +349,8 @@ struct InboxView: View {
                     }
                 }
             }
-            .frame(width: 420)
-            Divider()
+            .frame(minWidth: 280, idealWidth: 420, maxWidth: 800)
+            Group {
             if let sel = store.selectedID, sel.hasPrefix("thread:"),
                let t = ContactThread.group(store.all).first(where: { $0.id == sel }) {
                 ThreadDetail(thread: t).id(t.id)
@@ -358,6 +363,8 @@ struct InboxView: View {
                     Spacer()
                 }.frame(maxWidth: .infinity)
             }
+            }
+            .frame(minWidth: 320, maxWidth: .infinity)
         }
     }
 }
@@ -822,7 +829,7 @@ struct SettingsView: View {
     @State private var mailTest = ""
 
     var body: some View {
-        HStack(spacing: 0) {
+        HSplitView {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Nastavenia").font(.title2).bold().padding(.bottom, 8).padding(.leading, 6)
                 ForEach(SettingsPage.allCases) { p in
@@ -841,9 +848,8 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(12)
-            .frame(width: 230)
+            .frame(minWidth: 180, idealWidth: 230, maxWidth: 360)
             .background(Color(NSColor.windowBackgroundColor))
-            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {

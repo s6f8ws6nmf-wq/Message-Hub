@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     // Zatvorenie okna aplikáciu neukončí – beží ďalej na pozadí (badge, notifikácie, AI).
+    @objc func toggleSidebar() { HubStore.shared.sidebarVisible.toggle() }
+
     func saveFrame() {
         guard let w = window else { return }
         UserDefaults.standard.set(NSStringFromRect(w.frame), forKey: "mainWindowFrame")
@@ -105,6 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let refresh = NSMenuItem(title: "Obnoviť všetky kanály", action: #selector(refreshAll), keyEquivalent: "r")
         refresh.target = self
         view.addItem(refresh)
+        let side = NSMenuItem(title: "Skryť / zobraziť bočný panel", action: #selector(toggleSidebar), keyEquivalent: "s")
+        side.keyEquivalentModifierMask = [.control, .command]
+        side.target = self
+        view.addItem(side)
         viewItem.submenu = view
 
         let winItem = NSMenuItem()
