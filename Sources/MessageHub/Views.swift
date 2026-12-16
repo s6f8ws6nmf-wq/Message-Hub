@@ -191,6 +191,9 @@ struct InboxView: View {
                     .frame(width: 150)
                     Toggle("Čakajú na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle())
                     Spacer()
+                    if !store.hidden.isEmpty {
+                        Button("Zobraziť skryté (\(store.hidden.count))") { store.restoreHidden() }
+                    }
                     Button(action: { store.refreshAll() }) { Image(systemName: "arrow.clockwise") }
                         .help("Obnoviť")
                 }.padding(10)
@@ -265,6 +268,20 @@ struct ConversationRow: View {
         }
         .padding(.vertical, 4)
         .background(isNew ? c.channel.color.opacity(selected ? 0.25 : 0.10) : (selected ? Color.gray.opacity(0.18) : Color.clear))
+        .contextMenu {
+            Button("Skryť z Hubu") { HubStore.shared.hide(c) }
+            if c.key.hasPrefix("imap:") { Button("Zmazať e-mail zo servera…") { Self.confirmDelete(c) } }
+        }
+    }
+
+    static func confirmDelete(_ c: Conversation) {
+        let a = NSAlert()
+        a.messageText = "Zmazať e-mail?"
+        a.informativeText = "E-mail sa odstráni zo schránky \(c.accountLabel). Túto akciu nemožno vrátiť späť."
+        a.alertStyle = .warning
+        a.addButton(withTitle: "Zmazať")
+        a.addButton(withTitle: "Zrušiť")
+        if a.runModal() == .alertFirstButtonReturn { HubStore.shared.deleteMail(c) }
     }
 
     static func relative(_ d: Date) -> String {
@@ -297,6 +314,12 @@ struct ConversationDetail: View {
                         .font(.caption).foregroundColor(conv.channel.color)
                 }
                 Spacer()
+                Button("Skryť") { store.hide(conv) }
+                    .help("Skryje konverzáciu z Hubu (v pôvodnej appke ostáva). Po novej správe sa vráti.")
+                if conv.key.hasPrefix("imap:") {
+                    Button("Zmazať") { ConversationRow.confirmDelete(conv) }
+                        .help("Zmaže e-mail zo servera")
+                }
                 if conv.channel.isWeb {
                     Button("Otvoriť v \(conv.channel.title)") {
                         store.pane = store.paneFor(conv.channel) ?? .inbox

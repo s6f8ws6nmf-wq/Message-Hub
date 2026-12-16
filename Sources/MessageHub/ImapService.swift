@@ -162,6 +162,24 @@ final class ImapService {
         return res
     }
 
+    // MARK: - Zmazanie
+
+    /// Označí správu ako zmazanú a vymaže ju z INBOXu. (Gmail ju tým len presunie do „Všetky správy“.)
+    func delete(conv: Conversation) -> Result<Void, Error> {
+        let comps = conv.key.components(separatedBy: ":")
+        guard comps.count >= 3, let a = AccountStore.shared.account(comps[1]), let uid = Int(comps[2]),
+              let pw = Keychain.get(a.id) else {
+            return .failure(HubError(message: "Účet pre túto správu už neexistuje."))
+        }
+        let (url, extra) = imapURL(a)
+        if case .failure(let e) = runCurl([url, "-X", "UID STORE \(uid) +FLAGS (\\Seen \\Deleted)"] + extra, user: a.username, pass: pw) {
+            return .failure(e)
+        }
+        _ = runCurl([url, "-X", "UID EXPUNGE \(uid)"] + extra, user: a.username, pass: pw)
+        lock.lock(); cache[conv.key] = nil; lock.unlock()
+        return .success(())
+    }
+
     // MARK: - Odpoveď
 
     private func b64Subject(_ s: String) -> String {

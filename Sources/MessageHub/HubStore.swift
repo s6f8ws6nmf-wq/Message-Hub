@@ -25,6 +25,8 @@ final class HubStore: ObservableObject {
     @Published var summaryBusy = false
     @Published var summaryError: String?
     @Published var selectedID: String?
+    /// Skryté konverzácie: id -> podpis poslednej správy (po novej správe sa konverzácia vráti).
+    @Published private(set) var hidden: [String: String] = (UserDefaults.standard.dictionary(forKey: "hiddenConvs") as? [String: String]) ?? [:]
 
     private let im = IMessageService()
     private let mailSvc = MailService()
@@ -54,21 +56,61 @@ final class HubStore: ObservableObject {
         if settings.isEnabled(.imessage) { list += imessage }
         if settings.isEnabled(.mail) { list += mail }
         for (ch, v) in webConvs where settings.isEnabled(ch) { list += v }
-        return list.sorted { $0.lastDate > $1.lastDate }
+        return list.filter { !isHidden($0) }.sorted { $0.lastDate > $1.lastDate }
     }
 
     func unread(_ ch: Channel) -> Int {
         if !settings.isEnabled(ch) { return 0 }
         switch ch {
-        case .imessage: return imessage.reduce(0) { $0 + $1.unread }
-        case .mail: return mail.count
+        case .imessage: return imessage.filter { !isHidden($0) }.reduce(0) { $0 + $1.unread }
+        case .mail: return mail.filter { !isHidden($0) }.count
         case .whatsapp, .messenger, .telegram:
-            let s = (webConvs[ch] ?? []).reduce(0) { $0 + $1.unread }
-            return max(s, webTitleUnread[ch] ?? 0)
+            let list = webConvs[ch] ?? []
+            let s = list.filter { !isHidden($0) }.reduce(0) { $0 + $1.unread }
+            let anyHidden = list.contains { isHidden($0) }
+            return anyHidden ? s : max(s, webTitleUnread[ch] ?? 0)
         }
     }
 
     var totalUnread: Int { return Channel.allCases.reduce(0) { $0 + unread($1) } }
+
+    // MARK: - Mazanie / skrývanie
+
+    private func sig(_ c: Conversation) -> String { return c.lastKey + "|" + c.lastText }
+
+    func isHidden(_ c: Conversation) -> Bool { return hidden[c.id] == sig(c) }
+
+    /// Skryje konverzáciu z Hubu (v pôvodnej appke ostáva). Po novej správe sa objaví znova.
+    func hide(_ c: Conversation) {
+        hidden[c.id] = sig(c)
+        UserDefaults.standard.set(hidden, forKey: "hiddenConvs")
+        if selectedID == c.id { selectedID = nil }
+        updateBadge()
+    }
+
+    func restoreHidden() {
+        hidden = [:]
+        UserDefaults.standard.set(hidden, forKey: "hiddenConvs")
+        updateBadge()
+    }
+
+    /// E-mail z IMAP účtu sa zmaže aj na serveri, ostatné sa len skryjú.
+    func deleteMail(_ c: Conversation) {
+        guard c.key.hasPrefix("imap:") else { hide(c); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = ImapService.shared.delete(conv: c)
+            DispatchQueue.main.async {
+                switch r {
+                case .success:
+                    self.mail.removeAll { $0.id == c.id }
+                    if self.selectedID == c.id { self.selectedID = nil }
+                    self.updateBadge()
+                case .failure(let e):
+                    self.mailError = "Zmazanie zlyhalo: " + e.localizedDescription
+                }
+            }
+        }
+    }
 
     func updateBadge() {
         let n = totalUnread
