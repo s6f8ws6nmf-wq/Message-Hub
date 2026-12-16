@@ -41,6 +41,7 @@ final class HubStore: ObservableObject {
     private var working = false
     private var lastIM = Date.distantPast
     private var lastMail = Date.distantPast
+    private var lastContacts = Date()
     private var tickTimer: Timer?
     private var activityToken: NSObjectProtocol?
 
@@ -77,7 +78,8 @@ final class HubStore: ObservableObject {
         // Nenechať macOS uspať aplikáciu (App Nap), aby kanály bežali aj na pozadí.
         activityToken = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep], reason: "Message Hub beží na pozadí")
-        ContactResolver.requestAccess()
+        ContactResolver.shared.reload()
+        ContactResolver.requestAccess { [weak self] in self?.refreshIMessage() }
         Updater.shared.start()
         if settings.whatsappEnabled { _ = ensureWeb(.whatsapp) }
         if settings.messengerEnabled { _ = ensureWeb(.messenger) }
@@ -92,6 +94,10 @@ final class HubStore: ObservableObject {
         if now.timeIntervalSince(lastIM) >= Double(max(5, settings.pollSeconds)) {
             lastIM = now
             refreshIMessage()
+        }
+        if now.timeIntervalSince(lastContacts) >= 600 {
+            lastContacts = now
+            ContactResolver.shared.reload()
         }
         if settings.mailEnabled && now.timeIntervalSince(lastMail) >= 90 {
             lastMail = now
@@ -200,7 +206,7 @@ final class HubStore: ObservableObject {
 
             if c.unread == 0 && date == nil { continue }   // starý prečítaný chat – do schránky nepatrí
 
-            let conv = Conversation(channel: ch, key: c.name, title: c.name, isGroup: c.group,
+            let conv = Conversation(channel: ch, key: c.name, title: ContactResolver.shared.displayName(c.name), isGroup: c.group,
                                     lastText: c.preview, lastDate: date ?? appStart, lastFromMe: c.fromMe,
                                     unread: c.unread,
                                     lines: [ChatLine(fromMe: c.fromMe, text: c.preview, date: nil, sender: nil)],

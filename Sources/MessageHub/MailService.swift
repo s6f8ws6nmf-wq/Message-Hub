@@ -43,7 +43,9 @@ final class MailService {
                 let subject = f[2]
                 let date = df.date(from: f[3].trimmed) ?? Date()
                 let body = f[4].trimmed
-                let (name, addr) = MailService.splitSender(sender)
+                let (rawName, addr) = MailService.splitSender(sender)
+                let resolved = ContactResolver.shared.name(for: addr)
+                let name = resolved == addr ? rawName : resolved
                 let line = ChatLine(fromMe: false, text: body, date: date, sender: name)
                 var conv = Conversation(channel: .mail, key: id, title: name, isGroup: false,
                                         lastText: subject + " — " + body.replacingOccurrences(of: "\n", with: " ").clipped(160),

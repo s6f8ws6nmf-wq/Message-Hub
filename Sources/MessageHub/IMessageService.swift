@@ -2,42 +2,84 @@ import Foundation
 import SQLite3
 import Contacts
 
-/// Meno z Kontaktov podľa telefónneho čísla / e-mailu (s cache).
+/// Mená z aplikácie Kontakty. Celá kniha sa načíta do pamäte a páruje sa podľa
+/// posledných 9 číslic telefónu (takže +421900123456 = 0900 123 456) a e-mailu.
 final class ContactResolver {
     static let shared = ContactResolver()
     private let store = CNContactStore()
-    private var cache: [String: String] = [:]
+    private var phones: [String: String] = [:]
+    private var emails: [String: String] = [:]
     private let lock = NSLock()
+    private var loading = false
 
-    static func requestAccess() {
-        CNContactStore().requestAccess(for: .contacts) { _, _ in }
+    static func requestAccess(completion: @escaping () -> Void = {}) {
+        CNContactStore().requestAccess(for: .contacts) { granted, _ in
+            if granted { ContactResolver.shared.reload() }
+            DispatchQueue.main.async { completion() }
+        }
     }
 
+    private static func phoneKey(_ s: String) -> String {
+        let d = s.filter { $0.isNumber }
+        return d.count > 9 ? String(d.suffix(9)) : d
+    }
+
+    /// Vyzerá reťazec ako telefónne číslo (a nie meno)?
+    func looksLikeNumber(_ s: String) -> Bool {
+        let t = s.trimmed
+        if t.isEmpty || t.contains("@") { return false }
+        let allowed = CharacterSet(charactersIn: "+0123456789 -()\u{00A0}")
+        let digits = t.filter { $0.isNumber }.count
+        return digits >= 7 && t.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    func reload() {
+        lock.lock()
+        if loading { lock.unlock(); return }
+        loading = true
+        lock.unlock()
+        DispatchQueue.global(qos: .utility).async {
+            defer { self.lock.lock(); self.loading = false; self.lock.unlock() }
+            guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
+            let keys: [CNKeyDescriptor] = [
+                CNContactGivenNameKey as CNKeyDescriptor, CNContactFamilyNameKey as CNKeyDescriptor,
+                CNContactNicknameKey as CNKeyDescriptor, CNContactOrganizationNameKey as CNKeyDescriptor,
+                CNContactPhoneNumbersKey as CNKeyDescriptor, CNContactEmailAddressesKey as CNKeyDescriptor
+            ]
+            var p: [String: String] = [:]
+            var e: [String: String] = [:]
+            let req = CNContactFetchRequest(keysToFetch: keys)
+            try? self.store.enumerateContacts(with: req) { c, _ in
+                var name = (c.givenName + " " + c.familyName).trimmed
+                if name.isEmpty { name = c.nickname.trimmed }
+                if name.isEmpty { name = c.organizationName.trimmed }
+                if name.isEmpty { return }
+                for ph in c.phoneNumbers {
+                    let k = ContactResolver.phoneKey(ph.value.stringValue)
+                    if k.count >= 6 { p[k] = name }
+                }
+                for em in c.emailAddresses { e[(em.value as String).lowercased()] = name }
+            }
+            self.lock.lock()
+            self.phones = p
+            self.emails = e
+            self.lock.unlock()
+        }
+    }
+
+    /// Meno z Kontaktov, inak pôvodný text (číslo / e-mail).
     func name(for handle: String) -> String {
         if handle.isEmpty { return "Neznámy" }
         lock.lock()
-        if let c = cache[handle] { lock.unlock(); return c }
-        lock.unlock()
+        defer { lock.unlock() }
+        if handle.contains("@") { return emails[handle.lowercased()] ?? handle }
+        let k = ContactResolver.phoneKey(handle)
+        return phones[k] ?? handle
+    }
 
-        var result = handle
-        if CNContactStore.authorizationStatus(for: .contacts) == .authorized {
-            let keys = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
-            let predicate: NSPredicate
-            if handle.contains("@") {
-                predicate = CNContact.predicateForContacts(matchingEmailAddress: handle)
-            } else {
-                predicate = CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: handle))
-            }
-            if let list = try? store.unifiedContacts(matching: predicate, keysToFetch: keys),
-               let c = list.first,
-               let n = CNContactFormatter.string(from: c, style: .fullName), !n.isEmpty {
-                result = n
-            }
-        }
-        lock.lock()
-        cache[handle] = result
-        lock.unlock()
-        return result
+    /// Pre názvy z webu: premení na meno len vtedy, ak vyzerajú ako číslo.
+    func displayName(_ s: String) -> String {
+        return looksLikeNumber(s) ? name(for: s) : s
     }
 }
 
