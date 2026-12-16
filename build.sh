@@ -7,8 +7,15 @@ cd "$(dirname "$0")"
 APP="build/Message Hub.app"
 ARCHS=""
 [ "${UNIVERSAL:-0}" = "1" ] && ARCHS="--arch arm64 --arch x86_64"
-swift build -c release $ARCHS
-BIN="$(swift build -c release $ARCHS --show-bin-path)/MessageHub"
+if swift build -c release $ARCHS; then
+  BIN="$(swift build -c release $ARCHS --show-bin-path)/MessageHub"
+else
+  echo ""
+  echo ">> swift build zlyhal, skúšam priamu kompiláciu cez swiftc (nepotrebuje xctest)..."
+  mkdir -p build
+  swiftc -O -o build/MessageHub Sources/MessageHub/*.swift -lsqlite3 -target "$(uname -m)-apple-macos11.0"
+  BIN="build/MessageHub"
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
