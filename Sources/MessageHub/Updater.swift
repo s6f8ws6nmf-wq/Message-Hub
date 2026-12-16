@@ -23,7 +23,7 @@ final class Updater: ObservableObject {
     func start() {
         guard Bundle.main.bundleIdentifier != nil else { return }   // len z .app balíka
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.check(manual: false) }
-        timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             self?.check(manual: false)
         }
     }
