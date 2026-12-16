@@ -591,33 +591,20 @@ struct ConversationDetail: View {
     }
 
     private var header: some View {
-            HStack {
-                Image(systemName: conv.channel.symbol)
-                    .foregroundColor(.white)
-                    .frame(width: 30, height: 30)
-                    .background(conv.channel.color)
-                    .clipShape(Circle())
-                VStack(alignment: .leading) {
-                    Text(conv.title).font(.title3).bold()
-                    Text(subtitle)
-                        .font(.caption).foregroundColor(conv.channel.color)
-                }
-                Spacer()
-                CategoryMenu(conv: conv)
-                MergeMenu(conv: conv)
-                Button(action: { ConversationRow.confirmDelete(conv) }) {
-                    Image(systemName: "trash")
-                }
-                .help(conv.key.hasPrefix("imap:") ? "Zmazať e-mail zo schránky" : "Zmazať z Hubu")
-                if conv.channel.isWeb {
-                    Button("Otvoriť v \(conv.channel.title)") {
-                        store.pane = store.paneFor(conv.channel) ?? .inbox
-                        store.webChannels[conv.channel]?.openChat(name: conv.target) { _ in }
-                    }
-                }
-            }
-            .padding(12)
-            .background(conv.channel.color.opacity(0.12))
+        HStack(spacing: 8) {
+            Image(systemName: conv.channel.symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 22, height: 22)
+                .background(conv.channel.color)
+                .clipShape(Circle())
+            Text(conv.title).font(.headline).lineLimit(1)
+            Text(subtitle).font(.caption).foregroundColor(conv.channel.color).lineLimit(1)
+            Spacer(minLength: 4)
+            ConvActionsMenu(conv: conv)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(conv.channel.color.opacity(0.12))
     }
 
     private var messages: some View {
@@ -668,17 +655,14 @@ struct ConversationDetail: View {
                     .background(Color.blue.opacity(0.1))
                     .cornerRadius(8)
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Image(systemName: conv.channel.symbol)
-                    Text("Odpisuješ cez \(conv.channel.title) → \(conv.title)").font(.callout).bold()
+                    Text("Odpisuješ cez \(conv.channel.title) → \(conv.title)").font(.caption).bold().lineLimit(1)
                 }
-                .foregroundColor(.white)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(conv.channel.color)
-                .cornerRadius(6)
+                .foregroundColor(conv.channel.color)
                 TextEditor(text: $text)
                     .font(.body)
-                    .frame(height: 70)
+                    .frame(minHeight: 48, maxHeight: showMessages ? 64 : .infinity)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(conv.channel.color.opacity(0.7), lineWidth: 1.5))
                 HStack {
                     Button(action: suggest) {
@@ -690,7 +674,7 @@ struct ConversationDetail: View {
                         .keyboardShortcut(.return, modifiers: [.command])
                         .disabled(busy || text.trimmed.isEmpty)
                 }
-            }.padding(12)
+            }.padding(.horizontal, 10).padding(.vertical, 8)
     }
 
     private func suggest() {
@@ -1750,5 +1734,61 @@ struct DragDivider: View {
                         UserDefaults.standard.set(Double(width), forKey: key)
                     }
             )
+    }
+}
+
+
+/// Všetky akcie konverzácie v jednom hamburgerovom menu.
+struct ConvActionsMenu: View {
+    let conv: Conversation
+    @ObservedObject var store = HubStore.shared
+    @ObservedObject var cats = CategoryStore.shared
+    @ObservedObject var links = ContactLinks.shared
+
+    private var names: [String] {
+        let me = links.canonical(conv).lowercased()
+        var seen = Set<String>()
+        var out: [String] = []
+        for c in store.all where !c.isGroup {
+            let n = links.canonical(c)
+            if n.lowercased() == me || seen.contains(n.lowercased()) { continue }
+            seen.insert(n.lowercased())
+            out.append(n)
+        }
+        return Array(out.sorted().prefix(60))
+    }
+
+    var body: some View {
+        Menu {
+            Menu("Kategória: " + (cats.category(for: conv)?.name ?? "žiadna")) {
+                Button("Bez kategórie") { cats.assign(conv, to: nil) }
+                ForEach(cats.categories) { cat in
+                    Button(cat.name + (cat.locked ? " (zamknuté)" : "")) { cats.assign(conv, to: cat.id) }
+                }
+            }
+            Menu("Zlúčiť do vlákna s…") {
+                if links.isLinked(conv) {
+                    Button("Oddeliť od „\(links.canonical(conv))“") { links.unlink(links.alias(conv)) }
+                }
+                ForEach(names, id: \.self) { n in
+                    Button(n) { links.link(conv, to: n) }
+                }
+            }
+            if conv.channel.isWeb {
+                Button("Otvoriť v \(conv.channel.title)") {
+                    store.pane = store.paneFor(conv.channel) ?? .inbox
+                    store.webChannels[conv.channel]?.openChat(name: conv.target) { _ in }
+                }
+            }
+            Divider()
+            Button(conv.key.hasPrefix("imap:") ? "Zmazať e-mail zo schránky…" : "Zmazať z Hubu…") {
+                ConversationRow.confirmDelete(conv)
+            }
+        } label: {
+            Image(systemName: "line.horizontal.3")
+        }
+        .menuStyle(BorderlessButtonMenuStyle())
+        .frame(width: 34)
+        .help("Kategória, zlúčenie kontaktov, zmazanie")
     }
 }
