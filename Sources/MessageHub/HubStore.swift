@@ -451,7 +451,7 @@ final class HubStore: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async { finish(self.im.send(conv: conv, text: text)) }
         case .mail:
             DispatchQueue.global(qos: .userInitiated).async { finish(self.mailSvc.reply(conv: conv, text: text)) }
-        case .whatsapp, .messenger:
+        case .whatsapp, .messenger, .telegram:
             guard let w = webChannels[conv.channel] else {
                 finish(.failure(HubError(message: "\(conv.channel.title) nie je zapnutý.")))
                 return
