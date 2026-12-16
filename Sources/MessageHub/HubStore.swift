@@ -1,0 +1,494 @@
+import Foundation
+import AppKit
+import UserNotifications
+
+enum Pane: Hashable {
+    case inbox, summary, whatsapp, messenger, activity, settings
+}
+
+/// Centrálny stav aplikácie: zbiera správy zo všetkých kanálov, počíta badge,
+/// posiela notifikácie a riadi AI odpovede.
+final class HubStore: ObservableObject {
+    static let shared = HubStore()
+    let settings = Settings.shared
+
+    @Published var pane: Pane = .inbox
+    @Published var imessage: [Conversation] = []
+    @Published var mail: [Conversation] = []
+    @Published var webConvs: [Channel: [Conversation]] = [:]
+    @Published var webTitleUnread: [Channel: Int] = [:]
+    @Published var drafts: [Draft] = []
+    @Published var activity: [ActivityItem] = []
+    @Published var imessageError: String?
+    @Published var mailError: String?
+    @Published var summary: SummaryResult?
+    @Published var summaryBusy = false
+    @Published var summaryError: String?
+    @Published var selectedID: String?
+
+    private let im = IMessageService()
+    private let mailSvc = MailService()
+    private(set) var webChannels: [Channel: WebChannel] = [:]
+
+    private let appStart = Date()
+    private var seen: [Channel: Set<String>] = [:]
+    private var baselined = Set<Channel>()
+    private var webDates: [String: Date] = [:]
+    private var lastPreview: [String: String] = [:]
+    private var handled = Set<String>()
+    private var autoLog: [String: [Date]] = [:]
+    private var queue: [Conversation] = []
+    private var working = false
+    private var lastIM = Date.distantPast
+    private var lastMail = Date.distantPast
+    private var tickTimer: Timer?
+    private var activityToken: NSObjectProtocol?
+
+    private init() {}
+
+    // MARK: - Odvodené hodnoty
+
+    var all: [Conversation] {
+        var list = imessage + mail
+        for (_, v) in webConvs { list += v }
+        return list.sorted { $0.lastDate > $1.lastDate }
+    }
+
+    func unread(_ ch: Channel) -> Int {
+        switch ch {
+        case .imessage: return imessage.reduce(0) { $0 + $1.unread }
+        case .mail: return mail.count
+        case .whatsapp, .messenger:
+            let s = (webConvs[ch] ?? []).reduce(0) { $0 + $1.unread }
+            return max(s, webTitleUnread[ch] ?? 0)
+        }
+    }
+
+    var totalUnread: Int { return Channel.allCases.reduce(0) { $0 + unread($1) } }
+
+    func updateBadge() {
+        let n = totalUnread
+        NSApp.dockTile.badgeLabel = n > 0 ? String(n) : ""
+    }
+
+    // MARK: - Štart
+
+    func start() {
+        // Nenechať macOS uspať aplikáciu (App Nap), aby kanály bežali aj na pozadí.
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep], reason: "Message Hub beží na pozadí")
+        ContactResolver.requestAccess()
+        if settings.whatsappEnabled { _ = ensureWeb(.whatsapp) }
+        if settings.messengerEnabled { _ = ensureWeb(.messenger) }
+        refreshIMessage()
+        lastIM = Date()
+        if settings.mailEnabled { refreshMail(); lastMail = Date() }
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    private func tick() {
+        let now = Date()
+        if now.timeIntervalSince(lastIM) >= Double(max(5, settings.pollSeconds)) {
+            lastIM = now
+            refreshIMessage()
+        }
+        if settings.mailEnabled && now.timeIntervalSince(lastMail) >= 90 {
+            lastMail = now
+            refreshMail()
+        }
+    }
+
+    func refreshAll() {
+        refreshIMessage()
+        if settings.mailEnabled { refreshMail() }
+        for (_, w) in webChannels { w.reload() }
+    }
+
+    @discardableResult
+    func ensureWeb(_ ch: Channel) -> WebChannel {
+        if let w = webChannels[ch] { return w }
+        let w = WebChannel(channel: ch)
+        w.onState = { [weak self] title, chats in self?.webState(ch, title: title, chats: chats) }
+        w.onNotification = { [weak self] title, body in
+            self?.notify(title: title, body: body, channel: ch)
+        }
+        webChannels[ch] = w
+        w.load()
+        return w
+    }
+
+    // MARK: - iMessage / Mail
+
+    func refreshIMessage() {
+        DispatchQueue.global(qos: .utility).async {
+            let res = self.im.fetch()
+            DispatchQueue.main.async {
+                switch res {
+                case .success(let convs):
+                    self.imessageError = nil
+                    self.imessage = convs
+                    self.ingest(.imessage, convs)
+                case .failure(let e):
+                    self.imessageError = e.localizedDescription
+                }
+                self.updateBadge()
+            }
+        }
+    }
+
+    func refreshMail() {
+        DispatchQueue.global(qos: .utility).async {
+            let res = self.mailSvc.fetch()
+            DispatchQueue.main.async {
+                switch res {
+                case .success(let convs):
+                    self.mailError = nil
+                    self.mail = convs
+                    self.ingest(.mail, convs)
+                case .failure(let e):
+                    self.mailError = e.localizedDescription
+                }
+                self.updateBadge()
+            }
+        }
+    }
+
+    /// Porovná nový stav s predchádzajúcim; prvé načítanie je len „základ“ (nič sa neodpisuje).
+    private func ingest(_ ch: Channel, _ convs: [Conversation]) {
+        let known = seen[ch] ?? []
+        var fresh: [Conversation] = []
+        if baselined.contains(ch) {
+            for c in convs where c.needsReply && !known.contains(c.lastKey) {
+                // len naozaj nové správy (nie staré, čo sa „objavili“ v okne dotazu)
+                if c.lastDate > appStart.addingTimeInterval(-180) { fresh.append(c) }
+            }
+        }
+        var merged = known
+        for c in convs { merged.insert(c.lastKey) }
+        seen[ch] = merged
+        baselined.insert(ch)
+        for c in fresh { handleIncoming(c) }
+    }
+
+    // MARK: - Webové kanály
+
+    private func webState(_ ch: Channel, title: String, chats: [WebChat]) {
+        // kým používateľ nie je prihlásený (QR kód / login), nie je čo spracovať
+        if chats.isEmpty { return }
+
+        var titleUnread = 0
+        if let r = title.range(of: #"^\((\d+)\)"#, options: .regularExpression) {
+            titleUnread = Int(title[r].dropFirst().dropLast()) ?? 0
+        }
+        webTitleUnread[ch] = titleUnread
+
+        let isBase = !baselined.contains(ch)
+        let known = seen[ch] ?? []
+        var keys = Set<String>()
+        var convs: [Conversation] = []
+        var fresh: [Conversation] = []
+
+        for c in chats where !c.name.isEmpty {
+            let lk = "\(c.name)|\(c.preview)|\(c.fromMe ? 1 : 0)"
+            keys.insert(lk)
+            let changed = !isBase && !known.contains(lk)
+            if changed && webDates[lk] == nil { webDates[lk] = Date() }
+            let date = webDates[lk]
+            let prev = lastPreview[ch.rawValue + c.name]
+            lastPreview[ch.rawValue + c.name] = c.preview
+
+            if c.unread == 0 && date == nil { continue }   // starý prečítaný chat – do schránky nepatrí
+
+            let conv = Conversation(channel: ch, key: c.name, title: c.name, isGroup: c.group,
+                                    lastText: c.preview, lastDate: date ?? appStart, lastFromMe: c.fromMe,
+                                    unread: c.unread,
+                                    lines: [ChatLine(fromMe: c.fromMe, text: c.preview, date: nil, sender: nil)],
+                                    target: c.name, subject: nil, lastKey: lk)
+            convs.append(conv)
+
+            // Nová prichádzajúca správa = zmenený náhľad + neprečítané + dnešný čas
+            if changed && !c.fromMe && c.unread > 0 && c.recent && prev != c.preview {
+                fresh.append(conv)
+            }
+        }
+
+        var merged = known
+        for k in keys { merged.insert(k) }
+        if merged.count > 4000 { merged = keys }
+        seen[ch] = merged
+        baselined.insert(ch)
+        webConvs[ch] = convs
+        updateBadge()
+        for c in fresh { handleIncoming(c) }
+    }
+
+    // MARK: - Notifikácie
+
+    func notify(title: String, body: String, channel: Channel) {
+        guard settings.notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        if NSApp.isActive {
+            if channel == .whatsapp && pane == .whatsapp { return }
+            if channel == .messenger && pane == .messenger { return }
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title.isEmpty ? channel.title : "\(channel.title) · \(title)"
+        content.body = body
+        content.sound = UNNotificationSound.default
+        content.userInfo = ["channel": channel.rawValue]
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+    }
+
+    func openChannelPane(_ raw: String) {
+        switch raw {
+        case Channel.whatsapp.rawValue: pane = .whatsapp
+        case Channel.messenger.rawValue: pane = .messenger
+        default: pane = .inbox
+        }
+    }
+
+    // MARK: - Nová prichádzajúca správa → notifikácia + AI
+
+    private func handleIncoming(_ c: Conversation) {
+        let k = c.id + "#" + c.lastKey
+        if handled.contains(k) { return }
+        handled.insert(k)
+        if !c.channel.isWeb { notify(title: c.title, body: c.lastText, channel: c.channel) }
+        enqueueAuto(c)
+    }
+
+    func record(_ kind: ActivityKind, _ c: Conversation, _ text: String) {
+        activity.insert(ActivityItem(kind: kind, channel: c.channel, title: c.title, text: text), at: 0)
+        if activity.count > 300 { activity.removeLast(activity.count - 300) }
+    }
+
+    private func autoCount(_ id: String) -> Int {
+        let cutoff = Date().addingTimeInterval(-3600)
+        let list = (autoLog[id] ?? []).filter { $0 > cutoff }
+        autoLog[id] = list
+        return list.count
+    }
+
+    private func enqueueAuto(_ c: Conversation) {
+        let mode = settings.mode(c.channel)
+        if mode == .off { return }
+        if c.isGroup { record(.skipped, c, "Skupinový chat – preskočené."); return }
+        if !settings.isAllowed(title: c.title, key: c.key) {
+            record(.skipped, c, "Kontakt nie je povolený v zozname (alebo je zablokovaný).")
+            return
+        }
+        if mode == .auto && autoCount(c.id) >= settings.maxAutoPerHour {
+            record(.skipped, c, "Dosiahnutý limit automatických odpovedí za hodinu.")
+            return
+        }
+        queue.append(c)
+        pump()
+    }
+
+    private func pump() {
+        if working || queue.isEmpty { return }
+        let c = queue.removeFirst()
+        // Nerušiť používateľa, ktorý práve píše v tom istom webovom chate
+        if c.channel.isWeb && NSApp.isActive &&
+            ((c.channel == .whatsapp && pane == .whatsapp) || (c.channel == .messenger && pane == .messenger)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                self?.queue.append(c)
+                self?.pump()
+            }
+            if queue.isEmpty { return }
+            pump()
+            return
+        }
+        working = true
+        process(c) { [weak self] in
+            self?.working = false
+            self?.pump()
+        }
+    }
+
+    private func gatherContext(_ c: Conversation, _ done: @escaping (Conversation?) -> Void) {
+        guard c.channel.isWeb, let w = webChannels[c.channel] else { done(c); return }
+        w.openChat(name: c.target) { ok in
+            if !ok { done(c); return }   // zostane aspoň náhľad zo zoznamu
+            w.readThread { info in
+                guard let info = info, !info.lines.isEmpty else { done(c); return }
+                if info.isGroup { self.record(.skipped, c, "Skupinový chat – preskočené."); done(nil); return }
+                if info.lines.last?.fromMe == true { done(nil); return }
+                var full = c
+                full.lines = info.lines
+                done(full)
+            }
+        }
+    }
+
+    private func process(_ c: Conversation, _ done: @escaping () -> Void) {
+        gatherContext(c) { ctx in
+            guard let conv = ctx else { done(); return }
+            GroqClient.shared.decideReply(conv: conv, force: false) { res in
+                DispatchQueue.main.async {
+                    switch res {
+                    case .failure(let e):
+                        self.record(.error, conv, e.localizedDescription)
+                        done()
+                    case .success(let d):
+                        if d.skip || d.reply.trimmed.isEmpty {
+                            self.record(.skipped, conv, d.reason.isEmpty ? "AI usúdila, že odpoveď nie je potrebná." : d.reason)
+                            done()
+                            return
+                        }
+                        switch self.settings.mode(conv.channel) {
+                        case .off:
+                            done()
+                        case .draft:
+                            self.addDraft(conv, d.reply.trimmed)
+                            done()
+                        case .auto:
+                            let delay = Double(self.settings.autoDelay) + Double.random(in: 0...5)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                                self.autoSend(conv, d.reply.trimmed, done)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func autoSend(_ conv: Conversation, _ text: String, _ done: @escaping () -> Void) {
+        // Medzitým mohol používateľ odpísať sám
+        if let cur = all.first(where: { $0.id == conv.id }), cur.lastFromMe, !conv.channel.isWeb {
+            record(.skipped, conv, "Medzitým si odpísal(a) sám – neodosielam.")
+            done()
+            return
+        }
+        var out = text
+        if settings.markAuto && !settings.autoSignature.trimmed.isEmpty {
+            out += "\n\n" + settings.autoSignature.trimmed
+        }
+        send(conv, out, requireIncomingLast: true) { res in
+            switch res {
+            case .success:
+                self.autoLog[conv.id, default: []].append(Date())
+                self.record(.sent, conv, text)
+            case .failure(let e):
+                self.record(.error, conv, e.localizedDescription)
+            }
+            done()
+        }
+    }
+
+    // MARK: - Odosielanie
+
+    func send(_ conv: Conversation, _ text: String, requireIncomingLast: Bool,
+              completion: @escaping (Result<Void, Error>) -> Void) {
+        let finish: (Result<Void, Error>) -> Void = { res in
+            DispatchQueue.main.async {
+                completion(res)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.refreshSoon(conv.channel) }
+            }
+        }
+        switch conv.channel {
+        case .imessage:
+            DispatchQueue.global(qos: .userInitiated).async { finish(self.im.send(conv: conv, text: text)) }
+        case .mail:
+            DispatchQueue.global(qos: .userInitiated).async { finish(self.mailSvc.reply(conv: conv, text: text)) }
+        case .whatsapp, .messenger:
+            guard let w = webChannels[conv.channel] else {
+                finish(.failure(HubError(message: "\(conv.channel.title) nie je zapnutý.")))
+                return
+            }
+            w.sendMessage(to: conv.target, text: text, requireIncomingLast: requireIncomingLast, completion: finish)
+        }
+    }
+
+    private func refreshSoon(_ ch: Channel) {
+        switch ch {
+        case .imessage: refreshIMessage()
+        case .mail: refreshMail()
+        default: break
+        }
+    }
+
+    /// Ručné odoslanie z rozhrania.
+    func sendManual(_ conv: Conversation, _ text: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        send(conv, text, requireIncomingLast: false) { res in
+            if case .success = res { self.record(.sent, conv, text) }
+            completion(res)
+        }
+    }
+
+    // MARK: - Návrhy (drafty)
+
+    func addDraft(_ conv: Conversation, _ text: String) {
+        drafts.removeAll { $0.conv.id == conv.id }
+        drafts.insert(Draft(conv: conv, text: text), at: 0)
+        record(.draft, conv, text)
+        notify(title: conv.title, body: "Návrh odpovede čaká na schválenie: " + text.clipped(80), channel: conv.channel)
+    }
+
+    func draft(for id: String) -> Draft? { return drafts.first { $0.conv.id == id } }
+
+    func discardDraft(_ id: UUID) { drafts.removeAll { $0.id == id } }
+
+    func sendDraft(_ d: Draft, text: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        send(d.conv, text, requireIncomingLast: false) { res in
+            if case .success = res {
+                self.record(.sent, d.conv, text)
+                self.drafts.removeAll { $0.id == d.id }
+            }
+            completion(res)
+        }
+    }
+
+    /// AI návrh odpovede na požiadanie (vždy vráti text).
+    func suggest(_ conv: Conversation, completion: @escaping (Result<String, Error>) -> Void) {
+        gatherContext(conv) { ctx in
+            let c = ctx ?? conv
+            GroqClient.shared.decideReply(conv: c, force: true) { res in
+                DispatchQueue.main.async {
+                    switch res {
+                    case .failure(let e): completion(.failure(e))
+                    case .success(let d): completion(.success(d.reply.trimmed))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Súhrn
+
+    func runSummary() {
+        let list = Array(all.filter { $0.needsReply }.prefix(40))
+        if list.isEmpty {
+            summary = SummaryResult(overview: "Nič nečaká na tvoju odpoveď. 🎉", items: [], date: Date())
+            return
+        }
+        summaryBusy = true
+        summaryError = nil
+        GroqClient.shared.summarize(convs: list) { res in
+            DispatchQueue.main.async {
+                self.summaryBusy = false
+                switch res {
+                case .success(let s): self.summary = s
+                case .failure(let e): self.summaryError = e.localizedDescription
+                }
+            }
+        }
+    }
+
+    func open(_ convID: String) {
+        selectedID = convID
+        pane = .inbox
+    }
+
+    func useSuggestion(_ item: SummaryItem) {
+        guard let conv = all.first(where: { $0.id == item.convID }) else { return }
+        if !item.suggested.trimmed.isEmpty { addDraftSilently(conv, item.suggested.trimmed) }
+        open(conv.id)
+    }
+
+    private func addDraftSilently(_ conv: Conversation, _ text: String) {
+        drafts.removeAll { $0.conv.id == conv.id }
+        drafts.insert(Draft(conv: conv, text: text), at: 0)
+    }
+}

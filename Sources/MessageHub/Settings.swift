@@ -1,0 +1,89 @@
+import Foundation
+
+enum AutoMode: String, CaseIterable, Identifiable {
+    case off, draft, auto
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Vypnuté"
+        case .draft: return "Navrhnúť (schvaľujem ja)"
+        case .auto: return "Odpovedať automaticky"
+        }
+    }
+}
+
+final class Settings: ObservableObject {
+    static let shared = Settings()
+
+    static let defaultTemplate = """
+    Odpovedáš za mňa na správy. Píš v mojom mene (prvá osoba), prirodzene, priateľsky a stručne (1–3 vety).
+    Odpovedaj v tom istom jazyku, v akom mi správa prišla (predvolene po slovensky).
+    Ak sa niekto pýta, či mám čas alebo dokedy niečo stihnem, nič nesľubuj – napíš, že sa mu ozvem neskôr.
+    Pri pracovných veciach buď slušný a vecný, pri kamarátoch uvoľnený.
+    """
+
+    private let d = UserDefaults.standard
+
+    @Published var groqKey: String { didSet { d.set(groqKey, forKey: "groqKey") } }
+    @Published var model: String { didSet { d.set(model, forKey: "model") } }
+    @Published var template: String { didSet { d.set(template, forKey: "template") } }
+    @Published var allowList: String { didSet { d.set(allowList, forKey: "allowList") } }
+    @Published var blockList: String { didSet { d.set(blockList, forKey: "blockList") } }
+    @Published var markAuto: Bool { didSet { d.set(markAuto, forKey: "markAuto") } }
+    @Published var autoSignature: String { didSet { d.set(autoSignature, forKey: "autoSignature") } }
+    @Published var autoDelay: Int { didSet { d.set(autoDelay, forKey: "autoDelay") } }
+    @Published var maxAutoPerHour: Int { didSet { d.set(maxAutoPerHour, forKey: "maxAutoPerHour") } }
+    @Published var pollSeconds: Int { didSet { d.set(pollSeconds, forKey: "pollSeconds") } }
+    @Published var whatsappEnabled: Bool { didSet { d.set(whatsappEnabled, forKey: "whatsappEnabled") } }
+    @Published var messengerEnabled: Bool { didSet { d.set(messengerEnabled, forKey: "messengerEnabled") } }
+    @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
+    @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
+    @Published var modes: [String: String] { didSet { d.set(modes, forKey: "modes") } }
+
+    private init() {
+        let d = UserDefaults.standard
+        let savedKey = d.string(forKey: "groqKey") ?? ""
+        groqKey = savedKey.trimmed.isEmpty ? Config.groqAPIKey : savedKey
+        model = d.string(forKey: "model") ?? Config.defaultModel
+        template = d.string(forKey: "template") ?? Settings.defaultTemplate
+        allowList = d.string(forKey: "allowList") ?? ""
+        blockList = d.string(forKey: "blockList") ?? ""
+        markAuto = d.object(forKey: "markAuto") as? Bool ?? true
+        autoSignature = d.string(forKey: "autoSignature") ?? "🤖 (automatická odpoveď)"
+        autoDelay = d.object(forKey: "autoDelay") as? Int ?? 15
+        maxAutoPerHour = d.object(forKey: "maxAutoPerHour") as? Int ?? 3
+        pollSeconds = d.object(forKey: "pollSeconds") as? Int ?? 10
+        whatsappEnabled = d.object(forKey: "whatsappEnabled") as? Bool ?? true
+        messengerEnabled = d.object(forKey: "messengerEnabled") as? Bool ?? true
+        mailEnabled = d.object(forKey: "mailEnabled") as? Bool ?? false
+        notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
+        modes = d.dictionary(forKey: "modes") as? [String: String] ?? [:]
+    }
+
+    func mode(_ c: Channel) -> AutoMode {
+        return AutoMode(rawValue: modes[c.rawValue] ?? "draft") ?? .draft
+    }
+
+    func setMode(_ m: AutoMode, for c: Channel) {
+        modes[c.rawValue] = m.rawValue
+    }
+
+    private func items(_ s: String) -> [String] {
+        return s.lowercased()
+            .components(separatedBy: CharacterSet(charactersIn: ",\n;"))
+            .map { $0.trimmed }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Whitelist / blacklist podľa mena alebo identifikátora (obsahuje podreťazec).
+    func isAllowed(title: String, key: String) -> Bool {
+        let hay = (title + " " + key).lowercased()
+        for b in items(blockList) where hay.contains(b) { return false }
+        let allow = items(allowList)
+        if allow.isEmpty { return true }
+        for a in allow where hay.contains(a) { return true }
+        return false
+    }
+}

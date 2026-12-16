@@ -1,0 +1,621 @@
+import SwiftUI
+import AppKit
+
+// MARK: - Hlavné okno
+
+struct ContentView: View {
+    @ObservedObject var store = HubStore.shared
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SidebarView()
+                .frame(width: 210)
+            Divider()
+            ZStack {
+                // Webové kanály zostávajú stále načítané (kvôli notifikáciám a badge)
+                WebHostView(channel: .whatsapp, enabled: settings.whatsappEnabled)
+                    .opacity(store.pane == .whatsapp ? 1 : 0)
+                    .allowsHitTesting(store.pane == .whatsapp)
+                WebHostView(channel: .messenger, enabled: settings.messengerEnabled)
+                    .opacity(store.pane == .messenger ? 1 : 0)
+                    .allowsHitTesting(store.pane == .messenger)
+                paneContent
+            }
+        }
+        .frame(minWidth: 1000, minHeight: 640)
+    }
+
+    @ViewBuilder
+    private var paneContent: some View {
+        switch store.pane {
+        case .inbox:
+            InboxView().background(Color(NSColor.windowBackgroundColor))
+        case .summary:
+            SummaryView().background(Color(NSColor.windowBackgroundColor))
+        case .activity:
+            ActivityView().background(Color(NSColor.windowBackgroundColor))
+        case .settings:
+            SettingsView().background(Color(NSColor.windowBackgroundColor))
+        case .whatsapp:
+            if !settings.whatsappEnabled { DisabledView(name: "WhatsApp") } else { Color.clear.allowsHitTesting(false) }
+        case .messenger:
+            if !settings.messengerEnabled { DisabledView(name: "Messenger") } else { Color.clear.allowsHitTesting(false) }
+        }
+    }
+}
+
+struct DisabledView: View {
+    let name: String
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("\(name) je vypnutý").font(.title3)
+            Text("Zapni ho v Nastaveniach a reštartuj aplikáciu.").foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+}
+
+struct WebHostView: NSViewRepresentable {
+    let channel: Channel
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> NSView {
+        let host = NSView()
+        if enabled {
+            let wv = HubStore.shared.ensureWeb(channel).webView
+            wv.frame = host.bounds
+            wv.autoresizingMask = [.width, .height]
+            host.addSubview(wv)
+        }
+        return host
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if enabled && nsView.subviews.isEmpty {
+            let wv = HubStore.shared.ensureWeb(channel).webView
+            wv.frame = nsView.bounds
+            wv.autoresizingMask = [.width, .height]
+            nsView.addSubview(wv)
+        }
+    }
+}
+
+// MARK: - Bočný panel
+
+struct SidebarView: View {
+    @ObservedObject var store = HubStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Message Hub")
+                .font(.title2).bold()
+                .padding(.bottom, 10)
+            item(.inbox, "Schránka", "tray.full.fill", store.totalUnread, Color.accentColor)
+            item(.summary, "AI súhrn", "sparkles", 0, Color.accentColor)
+            Divider().padding(.vertical, 6)
+            Text("KANÁLY").font(.caption).foregroundColor(.secondary).padding(.leading, 8)
+            item(.whatsapp, "WhatsApp", Channel.whatsapp.symbol, store.unread(.whatsapp), Channel.whatsapp.color)
+            item(.messenger, "Messenger", Channel.messenger.symbol, store.unread(.messenger), Channel.messenger.color)
+            HStack {
+                Image(systemName: Channel.imessage.symbol).foregroundColor(Channel.imessage.color).frame(width: 20)
+                Text("iMessage").foregroundColor(.secondary)
+                Spacer()
+                if store.unread(.imessage) > 0 { Badge(n: store.unread(.imessage)) }
+            }.padding(.horizontal, 8).padding(.vertical, 5)
+            HStack {
+                Image(systemName: Channel.mail.symbol).foregroundColor(Channel.mail.color).frame(width: 20)
+                Text("E-mail").foregroundColor(.secondary)
+                Spacer()
+                if store.unread(.mail) > 0 { Badge(n: store.unread(.mail)) }
+            }.padding(.horizontal, 8).padding(.vertical, 5)
+            Spacer()
+            item(.activity, "Aktivita a návrhy", "clock.arrow.circlepath", store.drafts.count, Color.accentColor)
+            item(.settings, "Nastavenia", "gearshape.fill", 0, Color.accentColor)
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity)
+        .background(Color(NSColor.controlBackgroundColor))
+    }
+
+    private func item(_ p: Pane, _ title: String, _ symbol: String, _ count: Int, _ color: Color) -> some View {
+        Button(action: { store.pane = p }) {
+            HStack {
+                Image(systemName: symbol).foregroundColor(color).frame(width: 20)
+                Text(title)
+                Spacer()
+                if count > 0 { Badge(n: count) }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(store.pane == p ? Color.accentColor.opacity(0.2) : Color.clear)
+            .cornerRadius(6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+struct Badge: View {
+    let n: Int
+    var body: some View {
+        Text(n > 99 ? "99+" : String(n))
+            .font(.caption).bold()
+            .foregroundColor(.white)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Color.red)
+            .clipShape(Capsule())
+    }
+}
+
+// MARK: - Schránka
+
+struct InboxView: View {
+    @ObservedObject var store = HubStore.shared
+    @State private var filter = "all"
+    @State private var onlyNeeds = true
+
+    var filtered: [Conversation] {
+        return store.all.filter { c in
+            (filter == "all" || c.channel.rawValue == filter) && (!onlyNeeds || c.needsReply)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Picker("", selection: $filter) {
+                        Text("Všetky kanály").tag("all")
+                        ForEach(Channel.allCases) { c in Text(c.title).tag(c.rawValue) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    Toggle("Čakajú na odpoveď", isOn: $onlyNeeds).toggleStyle(CheckboxToggleStyle())
+                    Spacer()
+                    Button(action: { store.refreshAll() }) { Image(systemName: "arrow.clockwise") }
+                        .help("Obnoviť")
+                }.padding(10)
+                if let e = store.imessageError {
+                    Text(e).font(.caption).foregroundColor(.orange).padding(.horizontal, 10).padding(.bottom, 6)
+                }
+                if let e = store.mailError, Settings.shared.mailEnabled {
+                    Text(e).font(.caption).foregroundColor(.orange).padding(.horizontal, 10).padding(.bottom, 6)
+                }
+                if !store.drafts.isEmpty {
+                    Button(action: { store.pane = .activity }) {
+                        Text("✍️ \(store.drafts.count) návrhov odpovedí čaká na schválenie")
+                            .font(.caption).foregroundColor(.blue)
+                    }.buttonStyle(PlainButtonStyle()).padding(.bottom, 6)
+                }
+                Divider()
+                if filtered.isEmpty {
+                    Spacer()
+                    Text("Žiadne správy 🎉").foregroundColor(.secondary)
+                    Spacer()
+                } else {
+                    List {
+                        ForEach(filtered) { c in
+                            ConversationRow(c: c, selected: store.selectedID == c.id)
+                                .contentShape(Rectangle())
+                                .onTapGesture { store.selectedID = c.id }
+                        }
+                    }
+                }
+            }
+            .frame(width: 350)
+            Divider()
+            if let sel = store.selectedID, let c = store.all.first(where: { $0.id == sel }) {
+                ConversationDetail(conv: c).id(c.id)
+            } else {
+                VStack {
+                    Spacer()
+                    Text("Vyber konverzáciu").foregroundColor(.secondary)
+                    Spacer()
+                }.frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+struct ConversationRow: View {
+    let c: Conversation
+    let selected: Bool
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: c.channel.symbol).foregroundColor(c.channel.color).frame(width: 20).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(c.title).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
+                }
+                Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
+                    .font(.subheadline).foregroundColor(.secondary).lineLimit(2)
+            }
+            if c.unread > 0 { Badge(n: c.unread) }
+        }
+        .padding(.vertical, 4)
+        .background(selected ? Color.accentColor.opacity(0.15) : Color.clear)
+    }
+
+    static func relative(_ d: Date) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        f.locale = Locale(identifier: "sk_SK")
+        return f.localizedString(for: d, relativeTo: Date())
+    }
+}
+
+struct ConversationDetail: View {
+    let conv: Conversation
+    @ObservedObject var store = HubStore.shared
+    @State private var text = ""
+    @State private var busy = false
+    @State private var suggesting = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Image(systemName: conv.channel.symbol).foregroundColor(conv.channel.color)
+                VStack(alignment: .leading) {
+                    Text(conv.title).font(.title3).bold()
+                    Text(conv.channel.title + (conv.isGroup ? " · skupina" : "") + (conv.subject.map { " · " + $0 } ?? ""))
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                if conv.channel.isWeb {
+                    Button("Otvoriť v \(conv.channel.title)") {
+                        store.pane = conv.channel == .whatsapp ? .whatsapp : .messenger
+                        store.webChannels[conv.channel]?.openChat(name: conv.target) { _ in }
+                    }
+                }
+            }.padding(12)
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(conv.lines.enumerated()), id: \.offset) { _, l in
+                        HStack {
+                            if l.fromMe { Spacer(minLength: 60) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                if conv.isGroup && !l.fromMe, let s = l.sender {
+                                    Text(s).font(.caption).foregroundColor(.secondary)
+                                }
+                                Text(l.text)
+                                    .padding(8)
+                                    .foregroundColor(l.fromMe ? .white : .primary)
+                                    .background(l.fromMe ? Color.accentColor : Color.gray.opacity(0.2))
+                                    .cornerRadius(10)
+                            }
+                            if !l.fromMe { Spacer(minLength: 60) }
+                        }
+                    }
+                    if conv.channel.isWeb {
+                        Text("Zobrazený je len náhľad poslednej správy. Celý chat nájdeš v paneli \(conv.channel.title).")
+                            .font(.caption).foregroundColor(.secondary).padding(.top, 6)
+                    }
+                }.padding(12)
+            }
+
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                if let d = store.draft(for: conv.id) {
+                    HStack(alignment: .top) {
+                        Text("✍️ Návrh AI: " + d.text).font(.callout)
+                        Spacer()
+                        Button("Použiť") { text = d.text; store.discardDraft(d.id) }
+                        Button("Zahodiť") { store.discardDraft(d.id) }
+                    }
+                    .padding(8)
+                    .background(Color.blue.opacity(0.1))
+                    .cornerRadius(8)
+                }
+                TextEditor(text: $text)
+                    .font(.body)
+                    .frame(height: 70)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
+                HStack {
+                    Button(action: suggest) {
+                        Text(suggesting ? "Premýšľam…" : "✨ Navrhni odpoveď")
+                    }.disabled(suggesting)
+                    if let e = error { Text(e).font(.caption).foregroundColor(.red).lineLimit(2) }
+                    Spacer()
+                    Button(action: send) { Text(busy ? "Odosielam…" : "Odoslať") }
+                        .keyboardShortcut(.return, modifiers: [.command])
+                        .disabled(busy || text.trimmed.isEmpty)
+                }
+            }.padding(12)
+        }
+    }
+
+    private func suggest() {
+        suggesting = true
+        error = nil
+        store.suggest(conv) { res in
+            suggesting = false
+            switch res {
+            case .success(let t): text = t
+            case .failure(let e): error = e.localizedDescription
+            }
+        }
+    }
+
+    private func send() {
+        busy = true
+        error = nil
+        let t = text.trimmed
+        store.sendManual(conv, t) { res in
+            busy = false
+            switch res {
+            case .success: text = ""
+            case .failure(let e): error = e.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - AI súhrn
+
+struct SummaryView: View {
+    @ObservedObject var store = HubStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Komu mám odpovedať").font(.title2).bold()
+                Spacer()
+                Button(action: { store.runSummary() }) {
+                    Text(store.summaryBusy ? "Analyzujem…" : "✨ Zhrň, čo mám odpovedať")
+                }.disabled(store.summaryBusy)
+            }
+            if let e = store.summaryError { Text(e).foregroundColor(.red) }
+            if let s = store.summary {
+                Text(s.overview).font(.body)
+                Text("Aktualizované " + ConversationRow.relative(s.date)).font(.caption).foregroundColor(.secondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(s.items) { item in SummaryCard(item: item) }
+                    }
+                }
+            } else if !store.summaryBusy {
+                Text("Klikni na tlačidlo – AI prejde všetky správy, na ktoré čakáš s odpoveďou, a povie ti, komu čo odpísať.")
+                    .foregroundColor(.secondary)
+                Spacer()
+            }
+            if store.summaryBusy { ProgressView() }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+struct SummaryCard: View {
+    let item: SummaryItem
+    @ObservedObject var store = HubStore.shared
+
+    var prio: (String, Color) {
+        switch item.priority {
+        case 1: return ("Urgentné", Color.red)
+        case 2: return ("Dnes", Color.orange)
+        default: return ("Neskôr", Color.gray)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(prio.0).font(.caption).bold().foregroundColor(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(prio.1).cornerRadius(4)
+                Image(systemName: item.channel.symbol).foregroundColor(item.channel.color)
+                Text(item.title).font(.headline)
+                Spacer()
+            }
+            Text(item.what)
+            if !item.suggested.trimmed.isEmpty {
+                Text("Návrh: " + item.suggested).font(.callout).foregroundColor(.secondary)
+            }
+            HStack {
+                Button("Otvoriť") { store.open(item.convID) }
+                if !item.suggested.trimmed.isEmpty {
+                    Button("Použiť návrh") { store.useSuggestion(item) }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(10)
+    }
+}
+
+// MARK: - Aktivita a návrhy
+
+struct ActivityView: View {
+    @ObservedObject var store = HubStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Návrhy na schválenie").font(.title2).bold()
+                if store.drafts.isEmpty {
+                    Text("Žiadne návrhy.").foregroundColor(.secondary)
+                }
+                ForEach(store.drafts) { d in DraftRow(draft: d) }
+                Divider().padding(.vertical, 6)
+                Text("História aktivity").font(.title2).bold()
+                if store.activity.isEmpty {
+                    Text("Zatiaľ nič.").foregroundColor(.secondary)
+                }
+                ForEach(store.activity) { a in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: a.kind.symbol).foregroundColor(a.kind.color).frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text("\(a.channel.title) · \(a.title)").font(.headline)
+                                Text(ConversationRow.relative(a.date)).font(.caption).foregroundColor(.secondary)
+                            }
+                            Text(a.text).font(.callout).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct DraftRow: View {
+    let draft: Draft
+    @ObservedObject var store = HubStore.shared
+    @State private var text: String = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: draft.conv.channel.symbol).foregroundColor(draft.conv.channel.color)
+                Text(draft.conv.title).font(.headline)
+                Spacer()
+                Button("Otvoriť") { store.open(draft.conv.id) }
+            }
+            Text("Posledná správa: " + draft.conv.lastText.clipped(160)).font(.caption).foregroundColor(.secondary)
+            TextEditor(text: $text)
+                .frame(height: 64)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
+            HStack {
+                Button(busy ? "Odosielam…" : "Odoslať") {
+                    busy = true
+                    error = nil
+                    store.sendDraft(draft, text: text.trimmed) { res in
+                        busy = false
+                        if case .failure(let e) = res { error = e.localizedDescription }
+                    }
+                }.disabled(busy || text.trimmed.isEmpty)
+                Button("Zahodiť") { store.discardDraft(draft.id) }
+                if let e = error { Text(e).font(.caption).foregroundColor(.red) }
+            }
+        }
+        .padding(12)
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(10)
+        .onAppear { text = draft.text }
+    }
+}
+
+// MARK: - Nastavenia
+
+struct SettingsView: View {
+    @ObservedObject var s = Settings.shared
+    @State private var models: [String] = []
+    @State private var testResult = ""
+    @State private var testing = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Nastavenia").font(.title2).bold()
+
+                GroupBox(label: Text("Groq AI").font(.headline)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SecureField("API kľúč (gsk_…)", text: $s.groqKey)
+                        HStack {
+                            TextField("Model", text: $s.model)
+                            Button("Načítať modely") {
+                                GroqClient.shared.listModels { r in
+                                    DispatchQueue.main.async {
+                                        if case .success(let m) = r { models = m } else { testResult = "Zoznam modelov sa nepodarilo načítať." }
+                                    }
+                                }
+                            }
+                            if !models.isEmpty {
+                                Picker("", selection: $s.model) {
+                                    ForEach(models, id: \.self) { Text($0).tag($0) }
+                                }.labelsHidden().frame(width: 220)
+                            }
+                        }
+                        HStack {
+                            Button(testing ? "Testujem…" : "Otestovať spojenie") {
+                                testing = true
+                                GroqClient.shared.chat(system: "Odpovedz jedným slovom.", user: "Povedz: funguje", json: false, temperature: 0) { r in
+                                    DispatchQueue.main.async {
+                                        testing = false
+                                        switch r {
+                                        case .success(let t): testResult = "✅ " + t.trimmed
+                                        case .failure(let e): testResult = "❌ " + e.localizedDescription
+                                        }
+                                    }
+                                }
+                            }.disabled(testing)
+                            Text(testResult).font(.caption).foregroundColor(.secondary)
+                        }
+                    }.padding(6)
+                }
+
+                GroupBox(label: Text("Automatické odpovede").font(.headline)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Šablóna – ako a v akom štýle má AI odpovedať za teba:").font(.caption).foregroundColor(.secondary)
+                        TextEditor(text: $s.template)
+                            .font(.body)
+                            .frame(height: 130)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.gray.opacity(0.4)))
+                        ForEach(Channel.allCases) { ch in
+                            HStack {
+                                Image(systemName: ch.symbol).foregroundColor(ch.color).frame(width: 20)
+                                Text(ch.title).frame(width: 90, alignment: .leading)
+                                Picker("", selection: Binding(get: { s.mode(ch) }, set: { s.setMode($0, for: ch) })) {
+                                    ForEach(AutoMode.allCases) { m in Text(m.title).tag(m) }
+                                }.labelsHidden().frame(width: 240)
+                            }
+                        }
+                        Text("Odporúčanie: začni s „Navrhnúť“ a automatické odosielanie zapni až po otestovaní.")
+                            .font(.caption).foregroundColor(.secondary)
+                        Divider()
+                        Text("Odpovedať len týmto kontaktom (meno / číslo / e-mail, oddelené čiarkou; prázdne = všetkým):")
+                            .font(.caption).foregroundColor(.secondary)
+                        TextField("napr. Mama, +4219, ján", text: $s.allowList)
+                        Text("Nikdy neodpovedať týmto kontaktom:").font(.caption).foregroundColor(.secondary)
+                        TextField("napr. šéf, banka", text: $s.blockList)
+                        Toggle("Pri plne automatickej odpovedi pridať označenie:", isOn: $s.markAuto)
+                        TextField("Označenie", text: $s.autoSignature).disabled(!s.markAuto)
+                        Stepper("Oneskorenie pred odoslaním: \(s.autoDelay) s", value: $s.autoDelay, in: 0...120)
+                        Stepper("Max. automatických odpovedí na kontakt za hodinu: \(s.maxAutoPerHour)", value: $s.maxAutoPerHour, in: 1...20)
+                        Text("Skupinové chaty sa nikdy automaticky neodpisujú.").font(.caption).foregroundColor(.secondary)
+                    }.padding(6)
+                }
+
+                GroupBox(label: Text("Kanály a notifikácie").font(.headline)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("WhatsApp (web.whatsapp.com) – po zmene reštart", isOn: $s.whatsappEnabled)
+                        Toggle("Messenger (facebook.com/messages) – po zmene reštart", isOn: $s.messengerEnabled)
+                        Toggle("E-mail cez Apple Mail (vyžaduje povolenie Automatizácia)", isOn: $s.mailEnabled)
+                        Toggle("Zobrazovať notifikácie", isOn: $s.notificationsEnabled)
+                        Stepper("Kontrola iMessage každých \(s.pollSeconds) s", value: $s.pollSeconds, in: 5...120, step: 5)
+                    }.padding(6)
+                }
+
+                GroupBox(label: Text("Oprávnenia macOS").font(.headline)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("iMessage sa číta z databázy Správ, preto je nutný Plný prístup na disk. Odosielanie a e-mail idú cez Automatizáciu.")
+                            .font(.caption).foregroundColor(.secondary)
+                        HStack {
+                            link("Plný prístup na disk", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+                            link("Automatizácia", "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                            link("Kontakty", "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")
+                            link("Notifikácie", "x-apple.systempreferences:com.apple.preference.notifications")
+                        }
+                    }.padding(6)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func link(_ title: String, _ url: String) -> some View {
+        Button(title) {
+            if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        }
+    }
+}
