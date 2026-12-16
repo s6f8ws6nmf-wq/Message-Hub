@@ -5,8 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="build/Message Hub.app"
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/MessageHub"
+ARCHS=""
+[ "${UNIVERSAL:-0}" = "1" ] && ARCHS="--arch arm64 --arch x86_64"
+swift build -c release $ARCHS
+BIN="$(swift build -c release $ARCHS --show-bin-path)/MessageHub"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

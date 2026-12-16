@@ -9,11 +9,13 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build
         shell: bash
+        env:
+          UNIVERSAL: "1"
         run: |
           set +e
           ./build.sh 2>&1 | tee build.log
