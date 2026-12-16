@@ -86,3 +86,17 @@ git tag v1.0.1 && git push origin v1.0.1
 ```
 
 Workflow `.github/workflows/release.yml` na macOS zostaví appku a vytvorí release so zipom.
+
+## Aktualizácia na inom počítači (terminál)
+
+Na Macu, kde je Message Hub v Aplikáciách, stačí jeden príkaz:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s6f8ws6nmf-wq/Message-Hub/main/update.sh | bash
+```
+
+Skript použije hotový release z GitHubu (ak existuje), inak appku zostaví zo zdrojového kódu (vyžaduje `xcode-select --install`). Nastavenia a prihlásenia ostávajú zachované.
+
+## E-mailové účty (IMAP)
+
+Nastavenia → E-mailové účty (IMAP) → Pridať. Funguje Gmail, iCloud, Yahoo, Seznam aj vlastný server; heslá sa ukladajú do Kľúčenky. Gmail, iCloud a Yahoo vyžadujú *heslo aplikácie*. Outlook.com a väčšina firemných Microsoft účtov už neumožňuje prihlásenie heslom (len OAuth), preto tam IMAP nemusí fungovať.

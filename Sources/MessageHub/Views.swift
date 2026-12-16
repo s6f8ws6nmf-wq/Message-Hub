@@ -256,7 +256,7 @@ struct ConversationRow: View {
                     Spacer()
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
-                Text(c.channel.title + (c.isGroup ? " · skupina" : ""))
+                Text(c.channel.title + (c.accountLabel.isEmpty ? "" : " · " + c.accountLabel) + (c.isGroup ? " · skupina" : ""))
                     .font(.caption).foregroundColor(isNew ? c.channel.color : Color.secondary)
                 Text((c.lastFromMe ? "Ty: " : "") + c.lastText)
                     .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
@@ -293,7 +293,7 @@ struct ConversationDetail: View {
                     .clipShape(Circle())
                 VStack(alignment: .leading) {
                     Text(conv.title).font(.title3).bold()
-                    Text(conv.channel.title + (conv.isGroup ? " · skupina" : "") + (conv.subject.map { " · " + $0 } ?? ""))
+                    Text(conv.channel.title + (conv.accountLabel.isEmpty ? "" : " · " + conv.accountLabel) + (conv.isGroup ? " · skupina" : "") + (conv.subject.map { " · " + $0 } ?? ""))
                         .font(.caption).foregroundColor(conv.channel.color)
                 }
                 Spacer()
@@ -658,6 +658,8 @@ struct SettingsView: View {
                     }.padding(6)
                 }
 
+                MailAccountsBox()
+
                 UpdateBox()
 
                 GroupBox(label: Text("Oprávnenia macOS").font(.headline)) {
@@ -717,5 +719,131 @@ struct UpdateBox: View {
                 }
             }.padding(6)
         }
+    }
+}
+
+// MARK: - E-mailové účty (IMAP)
+
+struct MailAccountsBox: View {
+    @ObservedObject var store = AccountStore.shared
+    @ObservedObject var s = Settings.shared
+    @State private var adding = false
+
+    var body: some View {
+        GroupBox(label: Text("E-mailové účty (IMAP)").font(.headline)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pridaj ľubovoľný počet účtov. Appka sa pripojí priamo na poštový server, nepotrebuje Apple Mail. Heslá sa ukladajú do Kľúčenky.")
+                    .font(.caption).foregroundColor(.secondary)
+                ForEach(store.accounts) { a in MailAccountRow(account: a) }
+                if store.accounts.isEmpty { Text("Zatiaľ žiadny účet.").foregroundColor(.secondary) }
+                if adding {
+                    AddMailAccountForm(done: { adding = false })
+                } else {
+                    Button("Pridať e-mailový účet") { adding = true }
+                }
+                Divider()
+                Toggle("Čítať aj z Apple Mail (účty nastavené v aplikácii Mail)", isOn: $s.appleMailEnabled)
+            }.padding(6)
+        }
+    }
+}
+
+struct MailAccountRow: View {
+    let account: MailAccount
+    @ObservedObject var store = AccountStore.shared
+    @State private var result = ""
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Toggle(isOn: Binding(get: { account.enabled }, set: { store.setEnabled(account.id, $0); HubStore.shared.refreshMail() })) {
+                    Text(account.email)
+                }
+                Spacer()
+                Button(busy ? "Testujem…" : "Test") {
+                    busy = true
+                    let a = account
+                    DispatchQueue.global().async {
+                        let r = ImapService.shared.test(account: a, password: Keychain.get(a.id) ?? "")
+                        DispatchQueue.main.async {
+                            busy = false
+                            switch r {
+                            case .success(let n): result = "✅ Prihlásenie funguje, neprečítaných: \(n)"
+                            case .failure(let e): result = "❌ " + e.localizedDescription
+                            }
+                        }
+                    }
+                }.disabled(busy)
+                Button("Odstrániť") { store.remove(account.id); HubStore.shared.refreshMail() }
+            }
+            if !result.isEmpty { Text(result).font(.caption).foregroundColor(.secondary) }
+        }
+    }
+}
+
+struct AddMailAccountForm: View {
+    let done: () -> Void
+    @ObservedObject var store = AccountStore.shared
+    @State private var preset = 0
+    @State private var email = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var imapHost = ""
+    @State private var imapPort = "993"
+    @State private var smtpHost = ""
+    @State private var smtpPort = "465"
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Poskytovateľ", selection: $preset) {
+                ForEach(0..<MailPreset.all.count, id: \.self) { Text(MailPreset.all[$0].name).tag($0) }
+            }
+            .onChange(of: preset) { i in
+                let p = MailPreset.all[i]
+                imapHost = p.imapHost
+                imapPort = String(p.imapPort)
+                smtpHost = p.smtpHost
+                smtpPort = String(p.smtpPort)
+            }
+            Text(MailPreset.all[preset].note).font(.caption).foregroundColor(.secondary)
+            TextField("E-mailová adresa", text: $email)
+            TextField("Používateľské meno (prázdne = adresa)", text: $username)
+            SecureField("Heslo / heslo aplikácie", text: $password)
+            HStack {
+                TextField("IMAP server", text: $imapHost)
+                TextField("Port", text: $imapPort).frame(width: 60)
+            }
+            HStack {
+                TextField("SMTP server", text: $smtpHost)
+                TextField("Port", text: $smtpPort).frame(width: 60)
+            }
+            if !error.isEmpty { Text(error).font(.caption).foregroundColor(.red) }
+            HStack {
+                Button("Pridať") { add() }
+                Button("Zrušiť") { done() }
+            }
+        }
+        .padding(8)
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
+    private func add() {
+        let mail = email.trimmed
+        guard mail.contains("@"), !password.isEmpty, !imapHost.trimmed.isEmpty, !smtpHost.trimmed.isEmpty,
+              let ip = Int(imapPort), let sp = Int(smtpPort) else {
+            error = "Vyplň adresu, heslo a údaje servera."
+            return
+        }
+        let acc = MailAccount(id: UUID().uuidString, email: mail,
+                              username: username.trimmed.isEmpty ? mail : username.trimmed,
+                              imapHost: imapHost.trimmed, imapPort: ip,
+                              smtpHost: smtpHost.trimmed, smtpPort: sp, enabled: true)
+        store.add(acc, password: password)
+        Settings.shared.mailEnabled = true
+        HubStore.shared.refreshMail()
+        done()
     }
 }

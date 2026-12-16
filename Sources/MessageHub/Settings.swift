@@ -38,6 +38,7 @@ final class Settings: ObservableObject {
     @Published var pollSeconds: Int { didSet { d.set(pollSeconds, forKey: "pollSeconds") } }
     @Published var whatsappEnabled: Bool { didSet { d.set(whatsappEnabled, forKey: "whatsappEnabled") } }
     @Published var messengerEnabled: Bool { didSet { d.set(messengerEnabled, forKey: "messengerEnabled") } }
+    @Published var appleMailEnabled: Bool { didSet { d.set(appleMailEnabled, forKey: "appleMailEnabled") } }
     @Published var telegramEnabled: Bool { didSet { d.set(telegramEnabled, forKey: "telegramEnabled") } }
     @Published var imessageEnabled: Bool { didSet { d.set(imessageEnabled, forKey: "imessageEnabled") } }
     @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
@@ -61,6 +62,7 @@ final class Settings: ObservableObject {
         whatsappEnabled = d.object(forKey: "whatsappEnabled") as? Bool ?? true
         messengerEnabled = d.object(forKey: "messengerEnabled") as? Bool ?? true
         mailEnabled = d.object(forKey: "mailEnabled") as? Bool ?? true
+        appleMailEnabled = d.object(forKey: "appleMailEnabled") as? Bool ?? false
         telegramEnabled = d.object(forKey: "telegramEnabled") as? Bool ?? true
         imessageEnabled = d.object(forKey: "imessageEnabled") as? Bool ?? true
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true

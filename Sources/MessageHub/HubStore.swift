@@ -148,17 +148,28 @@ final class HubStore: ObservableObject {
 
     func refreshMail() {
         guard settings.isEnabled(.mail) else { return }
+        let useApple = settings.appleMailEnabled
+        let accounts = AccountStore.shared.accounts.filter { $0.enabled }
         DispatchQueue.global(qos: .utility).async {
-            let res = self.mailSvc.fetch()
-            DispatchQueue.main.async {
-                switch res {
-                case .success(let convs):
-                    self.mailError = nil
-                    self.mail = convs
-                    self.ingest(.mail, convs)
-                case .failure(let e):
-                    self.mailError = e.localizedDescription
+            var all: [Conversation] = []
+            var errors: [String] = []
+            if useApple {
+                switch self.mailSvc.fetch() {
+                case .success(let c): all += c
+                case .failure(let e): errors.append(e.localizedDescription)
                 }
+            }
+            for acc in accounts {
+                switch ImapService.shared.fetch(account: acc) {
+                case .success(let c): all += c
+                case .failure(let e): errors.append("\(acc.email): \(e.localizedDescription)")
+                }
+            }
+            all.sort { $0.lastDate > $1.lastDate }
+            DispatchQueue.main.async {
+                self.mailError = errors.isEmpty ? nil : errors.joined(separator: "\n")
+                self.mail = all
+                self.ingest(.mail, all)
                 self.updateBadge()
             }
         }
@@ -171,7 +182,7 @@ final class HubStore: ObservableObject {
         if baselined.contains(ch) {
             for c in convs where c.needsReply && !known.contains(c.lastKey) {
                 // len naozaj nové správy (nie staré, čo sa „objavili“ v okne dotazu)
-                if c.lastDate > appStart.addingTimeInterval(-180) { fresh.append(c) }
+                if ch == .mail || c.lastDate > appStart.addingTimeInterval(-180) { fresh.append(c) }
             }
         }
         var merged = known
@@ -285,6 +296,10 @@ final class HubStore: ObservableObject {
 
     /// Test e-mailu pre Nastavenia: koľko neprečítaných správ nájde, alebo čo zlyhalo.
     func testMail(completion: @escaping (String) -> Void) {
+        if !settings.appleMailEnabled {
+            completion("Apple Mail je vypnutý. E-mailové účty (IMAP) otestuješ tlačidlom „Test“ pri každom účte.")
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let res = self.mailSvc.fetch()
             DispatchQueue.main.async {
@@ -333,6 +348,14 @@ final class HubStore: ObservableObject {
         let mode = settings.mode(c.channel)
         if mode == .off { return }
         if c.isGroup { record(.skipped, c, "Skupinový chat – preskočené."); return }
+        if c.isBulk { record(.skipped, c, "Hromadný e-mail / newsletter – preskočené."); return }
+        if c.channel == .mail {
+            let t = c.target.lowercased()
+            for w in ["noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon", "notifications@", "newsletter"] where t.contains(w) {
+                record(.skipped, c, "Automatický odosielateľ – preskočené.")
+                return
+            }
+        }
         if !settings.isAllowed(title: c.title, key: c.key) {
             record(.skipped, c, "Kontakt nie je povolený v zozname (alebo je zablokovaný).")
             return
@@ -450,7 +473,13 @@ final class HubStore: ObservableObject {
         case .imessage:
             DispatchQueue.global(qos: .userInitiated).async { finish(self.im.send(conv: conv, text: text)) }
         case .mail:
-            DispatchQueue.global(qos: .userInitiated).async { finish(self.mailSvc.reply(conv: conv, text: text)) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                if conv.key.hasPrefix("imap:") {
+                    finish(ImapService.shared.reply(conv: conv, text: text))
+                } else {
+                    finish(self.mailSvc.reply(conv: conv, text: text))
+                }
+            }
         case .whatsapp, .messenger, .telegram:
             guard let w = webChannels[conv.channel] else {
                 finish(.failure(HubError(message: "\(conv.channel.title) nie je zapnutý.")))

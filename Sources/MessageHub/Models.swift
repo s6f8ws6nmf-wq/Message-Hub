@@ -60,6 +60,8 @@ struct Conversation: Identifiable, Hashable {
     var subject: String?
     var lastKey: String        // podpis poslednej správy (na detekciu novej správy)
     var fallbackHandle: String = ""
+    var accountLabel: String = ""
+    var isBulk: Bool = false
 
     var id: String { channel.rawValue + ":" + key }
     var needsReply: Bool { !lastFromMe }
