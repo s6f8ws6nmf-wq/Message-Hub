@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 enum AutoMode: String, CaseIterable, Identifiable {
     case off, draft, auto
@@ -55,6 +56,20 @@ final class Settings: ObservableObject {
     @Published var imessageEnabled: Bool { didSet { d.set(imessageEnabled, forKey: "imessageEnabled") } }
     @Published var mailEnabled: Bool { didSet { d.set(mailEnabled, forKey: "mailEnabled") } }
     /// Vzhľad appky: "system" / "light" / "dark"
+    /// Farba neprečítaných správ: "channel" (podľa kanála) alebo názov farby
+    @Published var unreadColorName: String { didSet { d.set(unreadColorName, forKey: "unreadColorName") } }
+    func unreadColor(for ch: Channel) -> Color {
+        switch unreadColorName {
+        case "blue": return .blue
+        case "red": return .red
+        case "orange": return .orange
+        case "green": return .green
+        case "purple": return .purple
+        case "pink": return .pink
+        case "teal": return Color(NSColor.systemTeal)
+        default: return ch.color
+        }
+    }
     @Published var appearance: String { didSet { d.set(appearance, forKey: "appearance"); Settings.applyAppearance(appearance) } }
     @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
     @Published var autoInstallUpdates: Bool { didSet { d.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
@@ -86,6 +101,7 @@ final class Settings: ObservableObject {
         telegramEnabled = d.object(forKey: "telegramEnabled") as? Bool ?? true
         imessageEnabled = d.object(forKey: "imessageEnabled") as? Bool ?? true
         appearance = d.string(forKey: "appearance") ?? "system"
+        unreadColorName = d.string(forKey: "unreadColorName") ?? "channel"
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
         autoInstallUpdates = d.object(forKey: "autoInstallUpdates") as? Bool ?? true
         modes = d.dictionary(forKey: "modes") as? [String: String] ?? [:]

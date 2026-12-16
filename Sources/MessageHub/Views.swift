@@ -469,7 +469,9 @@ struct ConversationRow: View {
     let selected: Bool
     var channels: [Channel] = []
     @ObservedObject var cats = CategoryStore.shared
+    @ObservedObject var settings = Settings.shared
     var isNew: Bool { return c.unread > 0 }
+    var tint: Color { return settings.unreadColor(for: c.channel) }
     var concealed: Bool { return cats.isConcealed(c) }
     var shownTitle: String {
         if concealed, let cat = cats.category(for: c) { return cat.lockedLabel(for: c.title) }
@@ -497,7 +499,7 @@ struct ConversationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(title: concealed ? concealedAvatar : c.title, channel: c.channel, active: isNew)
+            Avatar(title: concealed ? concealedAvatar : c.title, channel: c.channel, active: isNew, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     HStack(spacing: 4) {
@@ -508,7 +510,7 @@ struct ConversationRow: View {
                     Text(Self.relative(c.lastDate)).font(.caption).foregroundColor(.secondary)
                 }
                 Text(caption)
-                    .font(.caption).foregroundColor(isNew ? c.channel.color : Color.secondary)
+                    .font(.caption).foregroundColor(isNew ? tint : Color.secondary)
                 Text(shownText)
                     .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
             }
@@ -517,11 +519,11 @@ struct ConversationRow: View {
         .padding(.vertical, 8).padding(.horizontal, 10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isNew ? c.channel.color.opacity(selected ? 0.22 : 0.09) : (selected ? Color.gray.opacity(0.16) : Color.clear))
+                .fill(isNew ? tint.opacity(selected ? 0.22 : 0.10) : (selected ? Color.accentColor.opacity(0.14) : Color.clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(selected ? c.channel.color.opacity(0.6) : Color.clear, lineWidth: 1)
+                .stroke(selected ? (isNew ? tint : Color.accentColor).opacity(0.6) : Color.clear, lineWidth: 1)
         )
         .contextMenu {
             Button("Zmazať…") { Self.confirmDelete(c) }
@@ -1135,6 +1137,20 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 340)
             }
+            SettingRow("Neprečítané správy majú farebné pozadie, tučný názov a farebný avatar. Po otvorení sa farba stratí a ostane len bežný akcent systému. Tu vyberieš farbu zvýraznenia.") {
+                Picker("", selection: $s.unreadColorName) {
+                    Text("Podľa kanála").tag("channel")
+                    Text("Modrá").tag("blue")
+                    Text("Červená").tag("red")
+                    Text("Oranžová").tag("orange")
+                    Text("Zelená").tag("green")
+                    Text("Tyrkysová").tag("teal")
+                    Text("Fialová").tag("purple")
+                    Text("Ružová").tag("pink")
+                }
+                .labelsHidden()
+                .frame(width: 200)
+            }
             SettingRow("Ľavý panel zúžiš ťahaním za jeho pravý okraj. Keď je dosť úzky, ukáže len ikony (názov zobrazí po nastavení myši nad ikonu). Celý sa skryje cez ⌃⌘S.") {
                 Text("Ťahaním zmeníš aj šírku zoznamu správ.").font(.callout)
             }
@@ -1362,6 +1378,7 @@ struct Avatar: View {
     let title: String
     let channel: Channel
     let active: Bool
+    var tint: Color? = nil
 
     private var initials: String {
         if title == "🔒" { return title }
@@ -1381,7 +1398,7 @@ struct Avatar: View {
             }
                 .foregroundColor(active ? .white : .primary)
                 .frame(width: 38, height: 38)
-                .background(Circle().fill(active ? channel.color : Color.gray.opacity(0.2)))
+                .background(Circle().fill(active ? (tint ?? channel.color) : Color.gray.opacity(0.2)))
             Image(systemName: channel.symbol)
                 .font(.system(size: 8, weight: .bold))
                 .foregroundColor(.white)
