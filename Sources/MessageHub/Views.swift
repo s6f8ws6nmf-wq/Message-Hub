@@ -668,6 +668,10 @@ struct ConversationDetail: View {
                     Button(action: suggest) {
                         Text(suggesting ? "Premýšľam…" : "✨ Navrhni odpoveď")
                     }.disabled(suggesting)
+                    Button(action: { NSApp.sendAction(#selector(NSApplication.orderFrontCharacterPalette(_:)), to: nil, from: nil) }) {
+                        Text("😊")
+                    }
+                    .help("Vložiť emoji (⌃⌘Medzerník)")
                     if let e = error { Text(e).font(.caption).foregroundColor(.red).lineLimit(2) }
                     Spacer()
                     Button(action: send) { Text(busy ? "Odosielam…" : "Odoslať cez \(conv.channel.title)") }
