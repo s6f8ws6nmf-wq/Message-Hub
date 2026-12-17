@@ -1161,6 +1161,9 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 200)
             }
+            SettingRow("Číta celé nové správy z WhatsAppu, Messengera a Telegramu na pozadí (vrátane mena odosielateľa v skupine a fotiek), takže ich uvidíš priamo v zozname. Appka na to otvorí chat vo webovom paneli, takže ho služba môže označiť ako prečítaný.") {
+                Toggle("Čítať celé správy z webových kanálov", isOn: $s.deepReadWeb)
+            }
             SettingRow("Ľavý panel zúžiš ťahaním za jeho pravý okraj. Keď je dosť úzky, ukáže len ikony (názov zobrazí po nastavení myši nad ikonu). Celý sa skryje cez ⌃⌘S.") {
                 Text("Ťahaním zmeníš aj šírku zoznamu správ.").font(.callout)
             }

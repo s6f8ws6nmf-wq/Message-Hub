@@ -84,9 +84,39 @@ final class HubStore: ObservableObject {
                 self.fullBusy = false
                 self.fullLoaded[c.id] = c.lastKey
                 if let info = info, !info.lines.isEmpty { self.fullThreads[c.id] = info.lines }
+                if let list = self.webConvs[c.channel] { self.webConvs[c.channel] = list.map { self.applyFull($0) } }
+                self.deepReadNext()
             }
         }
     }
+
+    /// Ak už poznáme celé vlákno, zoznam ukáže skutočnú poslednú správu (celú, s odosielateľom).
+    private func applyFull(_ c: Conversation) -> Conversation {
+        guard fullLoaded[c.id] == c.lastKey, let lines = fullThreads[c.id], let last = lines.last, !last.fromMe || c.lastFromMe else { return c }
+        var o = c
+        o.lines = lines
+        var t = last.text
+        if t.isEmpty && !last.attachments.isEmpty { t = "📷 Fotka" }
+        if c.isGroup, let s = last.sender, !s.isEmpty, !last.fromMe { t = s + ": " + t }
+        o.lastText = t
+        o.hasAttachments = lines.contains { !$0.attachments.isEmpty }
+        return o
+    }
+
+    /// Na pozadí postupne prečíta celé nové správy z webových kanálov, aby ich bolo vidieť priamo v zozname.
+    func deepReadNext() {
+        guard Settings.shared.deepReadWeb, !fullBusy, !working else { return }
+        let cats = CategoryStore.shared
+        for ch in [Channel.whatsapp, .messenger, .telegram] {
+            for c in webConvs[ch] ?? [] where c.unread > 0 && !c.lastFromMe && fullLoaded[c.id] != c.lastKey && !cats.isConcealed(c) {
+                if deepTried[c.id] == c.lastKey { continue }
+                deepTried[c.id] = c.lastKey
+                loadFull(c)
+                return
+            }
+        }
+    }
+    private var deepTried: [String: String] = [:]
     /// Stiahnuté prílohy e-mailov (id konverzácie -> súbory)
     @Published var mailAttachments: [String: [Attachment]] = [:]
     /// Skryté konverzácie: id -> podpis poslednej správy (po novej správe sa konverzácia vráti).
@@ -352,7 +382,8 @@ final class HubStore: ObservableObject {
         if merged.count > 4000 { merged = keys }
         seen[ch] = merged
         baselined.insert(ch)
-        webConvs[ch] = convs
+        webConvs[ch] = convs.map { applyFull($0) }
+        deepReadNext()
         updateBadge()
         for c in fresh { handleIncoming(c) }
     }

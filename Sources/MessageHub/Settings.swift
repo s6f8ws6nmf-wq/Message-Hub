@@ -70,6 +70,8 @@ final class Settings: ObservableObject {
         default: return ch.color
         }
     }
+    /// Na pozadí otvárať nové webové chaty a čítať celé správy (označí ich v apke ako prečítané)
+    @Published var deepReadWeb: Bool { didSet { d.set(deepReadWeb, forKey: "deepReadWeb") } }
     @Published var appearance: String { didSet { d.set(appearance, forKey: "appearance"); Settings.applyAppearance(appearance) } }
     @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
     @Published var autoInstallUpdates: Bool { didSet { d.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
@@ -101,6 +103,7 @@ final class Settings: ObservableObject {
         telegramEnabled = d.object(forKey: "telegramEnabled") as? Bool ?? true
         imessageEnabled = d.object(forKey: "imessageEnabled") as? Bool ?? true
         appearance = d.string(forKey: "appearance") ?? "system"
+        deepReadWeb = d.object(forKey: "deepReadWeb") as? Bool ?? true
         unreadColorName = d.string(forKey: "unreadColorName") ?? "channel"
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
         autoInstallUpdates = d.object(forKey: "autoInstallUpdates") as? Bool ?? true
