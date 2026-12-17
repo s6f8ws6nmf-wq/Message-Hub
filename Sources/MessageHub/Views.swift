@@ -511,8 +511,16 @@ struct ConversationRow: View {
                 }
                 Text(caption)
                     .font(.caption).foregroundColor(isNew ? tint : Color.secondary)
-                Text(shownText)
-                    .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
+                if !concealed, c.isGroup, !c.lastFromMe, let who = c.lines.last?.sender, !who.isEmpty {
+                    HStack(alignment: .top, spacing: 4) {
+                        Text(who + ":").font(.subheadline).bold().foregroundColor(isNew ? tint : Color.secondary)
+                        Text(c.lines.last?.text ?? "").font(.subheadline)
+                            .foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
+                    }
+                } else {
+                    Text(shownText)
+                        .font(.subheadline).foregroundColor(isNew ? Color.primary : Color.secondary).lineLimit(2)
+                }
             }
             if c.unread > 0 { Badge(n: c.unread) }
         }

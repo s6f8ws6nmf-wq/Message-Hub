@@ -308,10 +308,17 @@ final class HubStore: ObservableObject {
 
             if c.unread == 0 && date == nil { continue }   // starý prečítaný chat – do schránky nepatrí
 
+            // v skupine: „Meno: text“ → odosielateľ zvlášť
+            var who: String? = nil
+            var body = c.preview
+            if c.group && !c.fromMe, let r = c.preview.range(of: ": ") {
+                let n = String(c.preview[c.preview.startIndex..<r.lowerBound]).trimmingCharacters(in: CharacterSet(charactersIn: "~ "))
+                if !n.isEmpty && n.count <= 40 { who = n; body = String(c.preview[r.upperBound...]) }
+            }
             let conv = Conversation(channel: ch, key: c.name, title: ContactResolver.shared.displayName(c.name), isGroup: c.group,
                                     lastText: c.preview, lastDate: date ?? appStart, lastFromMe: c.fromMe,
                                     unread: c.unread,
-                                    lines: [ChatLine(fromMe: c.fromMe, text: c.preview, date: nil, sender: nil)],
+                                    lines: [ChatLine(fromMe: c.fromMe, text: body, date: nil, sender: who)],
                                     target: c.name, subject: nil, lastKey: lk)
             convs.append(conv)
 
@@ -419,7 +426,8 @@ final class HubStore: ObservableObject {
             if let cat = CategoryStore.shared.category(for: c), cat.locked {
                 notify(title: "Súkromné · " + cat.lockedLabel(for: c.title), body: "Nová správa", channel: c.channel)
             } else {
-                notify(title: c.title, body: c.lastText, channel: c.channel)
+                notify(title: (c.isGroup ? (c.lines.last?.sender.map { c.title + " · " + $0 } ?? c.title) : c.title),
+                       body: (c.isGroup && c.lines.last?.sender != nil ? (c.lines.last?.text ?? c.lastText) : c.lastText), channel: c.channel)
             }
         }
         enqueueAuto(c)
