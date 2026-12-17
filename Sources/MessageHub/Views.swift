@@ -302,8 +302,8 @@ struct Badge: View {
             .font(.caption).bold()
             .foregroundColor(.white)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Color.red)
-            .clipShape(Capsule())
+            .background(Capsule().fill(Color.red))
+            .shadow(color: Color.red.opacity(0.35), radius: 2, y: 1)
     }
 }
 
@@ -518,11 +518,11 @@ struct ConversationRow: View {
         }
         .padding(.vertical, 8).padding(.horizontal, 10)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isNew ? tint.opacity(selected ? 0.22 : 0.10) : (selected ? Color.accentColor.opacity(0.14) : Color.clear))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(selected ? (isNew ? tint : Color.accentColor).opacity(0.6) : Color.clear, lineWidth: 1)
         )
         .contextMenu {
@@ -622,10 +622,9 @@ struct ConversationDetail: View {
                                 }
                                 if !l.text.isEmpty || l.attachments.isEmpty {
                                     Text(l.text)
-                                        .padding(8)
+                                        .padding(.horizontal, 12).padding(.vertical, 8)
                                         .foregroundColor(l.fromMe ? .white : .primary)
-                                        .background(l.fromMe ? conv.channel.color : Color.gray.opacity(0.2))
-                                        .cornerRadius(10)
+                                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(l.fromMe ? conv.channel.color : Color.gray.opacity(0.18)))
                                 }
                             }
                             if !l.fromMe { Spacer(minLength: 60) }
@@ -663,7 +662,9 @@ struct ConversationDetail: View {
                 TextEditor(text: $text)
                     .font(.body)
                     .frame(minHeight: 48, maxHeight: showMessages ? 64 : .infinity)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(conv.channel.color.opacity(0.7), lineWidth: 1.5))
+                    .padding(4)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(NSColor.textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(conv.channel.color.opacity(0.6), lineWidth: 1.2))
                 HStack {
                     Button(action: suggest) {
                         Text(suggesting ? "Premýšľam…" : "✨ Navrhni odpoveď")
@@ -779,8 +780,8 @@ struct SummaryCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.gray.opacity(0.18), lineWidth: 1))
     }
 }
 
@@ -852,8 +853,8 @@ struct DraftRow: View {
             }
         }
         .padding(12)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.gray.opacity(0.18), lineWidth: 1))
         .onAppear { text = draft.text }
     }
 }
@@ -881,7 +882,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .replies: return "arrowshape.turn.up.left.fill"
         case .channels: return "bubble.left.and.bubble.right.fill"
-        case .appearance: return "circle.lefthalf.filled"
+        case .appearance: return "circle.lefthalf.fill"
         case .mail: return "envelope.fill"
         case .categories: return "tag.fill"
         case .threads: return "person.2.fill"
@@ -948,13 +949,16 @@ struct SettingsView: View {
                 ForEach(SettingsPage.allCases) { p in
                     Button(action: { page = p }) {
                         HStack(spacing: 8) {
-                            Image(systemName: p.symbol).frame(width: 18)
-                                .foregroundColor(page == p ? .white : .accentColor)
-                            Text(p.title).foregroundColor(page == p ? .white : .primary)
+                            Image(systemName: p.symbol)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 22, height: 22)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(page == p ? Color.accentColor : Color.gray.opacity(0.55)))
+                            Text(p.title).fontWeight(page == p ? .semibold : .regular).foregroundColor(.primary)
                             Spacer()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(page == p ? Color.accentColor : Color.clear))
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(page == p ? Color.accentColor.opacity(0.18) : Color.clear))
                         .contentShape(Rectangle())
                     }.buttonStyle(PlainButtonStyle())
                 }
