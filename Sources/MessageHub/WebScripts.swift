@@ -35,6 +35,23 @@ enum JS {
         }
         box.dispatchEvent(new InputEvent('input', {bubbles:true}));
       };
+      // príloha podľa ikony (data-icon) – WhatsApp pri nich nezobrazuje text
+      window.__hubAttachLabel = function(root){
+        var ics = root.querySelectorAll('[data-icon]');
+        for (var i = 0; i < ics.length; i++){
+          var d = (ics[i].getAttribute('data-icon') || '').toLowerCase();
+          if (/contact|vcard|user-card/.test(d)) return '👤 Kontakt';
+          if (/sticker/.test(d)) return 'Nálepka';
+          if (/gif/.test(d)) return 'GIF';
+          if (/ptt|audio|voice|mic/.test(d)) return '🎤 Hlasová správa';
+          if (/video|camera-video/.test(d)) return '🎥 Video';
+          if (/image|photo|camera/.test(d)) return '📷 Fotka';
+          if (/location|pin|map/.test(d)) return '📍 Poloha';
+          if (/doc|file|pdf|attach|clip/.test(d)) return '📄 Dokument';
+          if (/poll/.test(d)) return 'Anketa';
+        }
+        return '';
+      };
       // správa vyzerá ako skupinová, ak ukazovateľ náhľadu má tvar „Meno: text“
       window.__hubGroupish = function(preview){ return /^[^:\n]{1,30}:\s/.test(preview) && !/^(You|Ty|Vy|Ja|Du|Tu)\s*:/i.test(preview); };
     })();
@@ -77,11 +94,22 @@ enum JS {
             if (/^\d{1,3}$/.test(l)) return;
             cand.push(l);
           });
-          var preview = cand.sort(function(a, b){ return b.length - a.length; })[0] || '';
+          // samostatný riadok „Meno:“ = odosielateľ v skupine (správa je zvyčajne príloha)
+          var sender = '';
+          var rest = [];
+          cand.forEach(function(l){
+            if (/^[^:\n]{1,40}:$/.test(l) && !sender) sender = l.replace(/:$/, ''); else rest.push(l);
+          });
+          var preview = rest.sort(function(a, b){ return b.length - a.length; })[0] || '';
+          var attach = window.__hubAttachLabel(row);
+          if (!preview) preview = attach || '[príloha]';
+          else if (attach && preview.length < 3) preview = attach;
           var fromMe = !!row.querySelector('span[data-icon^="msg-"]');
           var recent = /^\d{1,2}[:.]\d{2}(\s?[AP]M)?$/i.test(time);
+          var isGroup = !!sender || !!row.querySelector('[data-icon*="group"]') || window.__hubGroupish(preview);
+          if (sender) preview = sender + ': ' + preview;
           out.push({name:name, preview:preview, unread:unreadOf(row), fromMe:fromMe, recent:recent,
-                    group: window.__hubGroupish(preview)});
+                    group: isGroup});
         });
         return out.slice(0, 40);
       }
@@ -105,7 +133,12 @@ enum JS {
         nodes.forEach(function(n){
           var out = n.classList.contains('message-out');
           var parts = Array.prototype.slice.call(n.querySelectorAll('span.selectable-text')).map(function(s){ return txt(s); }).filter(Boolean);
-          var t = parts.join('\n') || '[príloha]';
+          var t = parts.join('\n');
+          if (!t){
+            var lab = window.__hubAttachLabel(n);
+            var raw = txt(n).split(/\n+/).filter(function(x){ return x && !/^\d{1,2}[:.]\d{2}/.test(x); }).slice(0, 2).join(' · ');
+            t = lab ? (raw ? lab + ' (' + raw.slice(0, 80) + ')' : lab) : (raw ? '[príloha] ' + raw.slice(0, 80) : '[príloha]');
+          }
           var sender = null;
           var cp = n.querySelector('[data-pre-plain-text]');
           if (cp){
