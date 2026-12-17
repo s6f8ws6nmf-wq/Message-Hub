@@ -656,7 +656,6 @@ final class HubStore: ObservableObject {
         get { return (UserDefaults.standard.dictionary(forKey: "ignoredSummary") as? [String: String]) ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "ignoredSummary") }
     }
-    private func summarySig(_ c: Conversation) -> String { return "\(c.lastText)|\(Int(c.lastDate.timeIntervalSince1970))" }
 
     func ignoreSummaryItem(_ item: SummaryItem) {
         if let c = all.first(where: { $0.id == item.convID }) {
