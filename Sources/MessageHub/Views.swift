@@ -574,6 +574,8 @@ struct ConversationDetail: View {
     @State private var suggesting = false
     @State private var error: String?
 
+    private var loadTrigger: String { return conv.id + "|" + conv.lastKey }
+
     private var subtitle: String {
         var s: String = conv.channel.title
         if !conv.accountLabel.isEmpty { s += " · " + conv.accountLabel }
@@ -596,6 +598,8 @@ struct ConversationDetail: View {
                 composer
             }
         }
+        .onAppear { store.loadFull(conv) }
+        .onChange(of: loadTrigger) { _ in store.loadFull(conv) }
     }
 
     private var header: some View {
@@ -618,7 +622,7 @@ struct ConversationDetail: View {
     private var messages: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(conv.lines.enumerated()), id: \.offset) { _, l in
+                    ForEach(Array((store.fullThreads[conv.id] ?? conv.lines).enumerated()), id: \.offset) { _, l in
                         HStack {
                             if l.fromMe { Spacer(minLength: 60) }
                             VStack(alignment: .leading, spacing: 2) {
@@ -641,7 +645,10 @@ struct ConversationDetail: View {
                     if conv.hasAttachments && conv.key.hasPrefix("imap:") {
                         MailAttachmentsBox(conv: conv)
                     }
-                    if conv.channel.isWeb {
+                    if conv.channel.isWeb && store.fullThreads[conv.id] == nil {
+                        Text("Načítavam celú konverzáciu… Zatiaľ je zobrazený len náhľad z/zo zoznamu. Prílohy, obrázky a videá nájdeš aj priamo v paneli \(conv.channel.title).")
+                            .font(.caption).foregroundColor(.secondary).padding(.top, 6)
+                    } else if false {
                         Text("Zobrazený je len náhľad poslednej správy. Prílohy, obrázky a videá nájdeš priamo v paneli \(conv.channel.title).")
                             .font(.caption).foregroundColor(.secondary).padding(.top, 6)
                     }

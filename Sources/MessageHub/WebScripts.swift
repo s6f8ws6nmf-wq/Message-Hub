@@ -145,7 +145,19 @@ enum JS {
             var m = (cp.getAttribute('data-pre-plain-text') || '').match(/\]\s*(.*?):\s*$/);
             if (m){ sender = m[1]; if (!out) names[m[1]] = 1; }
           }
-          lines.push({out:out, text:t, sender:sender});
+          var imgs = [];
+          try {
+            Array.prototype.slice.call(n.querySelectorAll('img[src^="blob:"]')).slice(0, 2).forEach(function(im){
+              if (!im.complete || !im.naturalWidth || im.naturalWidth < 80) return;
+              var k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight));
+              var cv = document.createElement('canvas');
+              cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+              cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+              imgs.push(cv.toDataURL('image/jpeg', 0.8));
+            });
+          } catch(e){}
+          if (imgs.length && /^\[?príloha|^📷|^📄|^👤/.test(t) && !parts.length) t = t.indexOf('📷') === 0 ? '' : t;
+          lines.push({out:out, text:t, sender:sender, images:imgs});
         });
         return JSON.stringify({ok:true, lines:lines, group:Object.keys(names).length > 1});
       };

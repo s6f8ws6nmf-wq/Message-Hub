@@ -133,6 +133,14 @@ final class WebChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         }
     }
 
+    static func saveDataURL(_ s: String) -> String? {
+        guard let r = s.range(of: "base64,"), let data = Data(base64Encoded: String(s[r.upperBound...])) else { return nil }
+        let dir = NSTemporaryDirectory() + "MessageHubWeb"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let path = dir + "/" + UUID().uuidString + ".jpg"
+        return (try? data.write(to: URL(fileURLWithPath: path))) != nil ? path : nil
+    }
+
     func readThread(completion: @escaping (ThreadInfo?) -> Void) {
         js("window.hubReadThread ? window.hubReadThread() : ''") { r in
             guard let s = r as? String, let data = s.data(using: .utf8),
@@ -140,10 +148,14 @@ final class WebChannel: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
                   (o["ok"] as? Bool) == true else { completion(nil); return }
             var lines: [ChatLine] = []
             for l in (o["lines"] as? [[String: Any]] ?? []) {
-                lines.append(ChatLine(fromMe: (l["out"] as? Bool) ?? false,
-                                      text: l["text"] as? String ?? "",
-                                      date: nil,
-                                      sender: l["sender"] as? String))
+                var line = ChatLine(fromMe: (l["out"] as? Bool) ?? false,
+                                    text: l["text"] as? String ?? "",
+                                    date: nil,
+                                    sender: l["sender"] as? String)
+                for d in (l["images"] as? [String] ?? []) {
+                    if let p = WebChannel.saveDataURL(d) { line.attachments.append(Attachment(name: "Fotka", path: p, mime: "image/jpeg")) }
+                }
+                lines.append(line)
             }
             completion(ThreadInfo(lines: lines, isGroup: (o["group"] as? Bool) ?? false))
         }

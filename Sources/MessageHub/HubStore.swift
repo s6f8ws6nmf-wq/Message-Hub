@@ -68,6 +68,25 @@ final class HubStore: ObservableObject {
     @Published var summaryBusy = false
     @Published var summaryError: String?
     @Published var selectedID: String?
+    /// Celé vlákno webového chatu (WhatsApp…) načítané po otvorení konverzácie
+    @Published var fullThreads: [String: [ChatLine]] = [:]
+    private var fullLoaded: [String: String] = [:]
+    private var fullBusy = false
+
+    func loadFull(_ c: Conversation) {
+        guard c.channel.isWeb, !fullBusy, !working, let w = webChannels[c.channel] else { return }
+        if CategoryStore.shared.isConcealed(c) { return }
+        if fullLoaded[c.id] == c.lastKey { return }
+        fullBusy = true
+        w.openChat(name: c.target) { ok in
+            if !ok { self.fullBusy = false; return }
+            w.readThread { info in
+                self.fullBusy = false
+                self.fullLoaded[c.id] = c.lastKey
+                if let info = info, !info.lines.isEmpty { self.fullThreads[c.id] = info.lines }
+            }
+        }
+    }
     /// Stiahnuté prílohy e-mailov (id konverzácie -> súbory)
     @Published var mailAttachments: [String: [Attachment]] = [:]
     /// Skryté konverzácie: id -> podpis poslednej správy (po novej správe sa konverzácia vráti).
