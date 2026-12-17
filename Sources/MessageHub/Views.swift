@@ -768,6 +768,9 @@ struct SummaryCard: View {
                 if !item.suggested.trimmed.isEmpty {
                     Button("Použiť návrh") { store.useSuggestion(item) }
                 }
+                Spacer()
+                Button("Ignorovať") { store.ignoreSummaryItem(item) }
+                    .help("Odstráni správu z prehľadu. Vráti sa až s novou správou.")
             }
         }
         .padding(12)

@@ -643,10 +643,30 @@ final class HubStore: ObservableObject {
 
     // MARK: - Súhrn
 
+    /// Ignorované položky prehľadu: konverzácia → podpis poslednej správy. Vráti sa, keď príde nová správa.
+    private var ignoredSummary: [String: String] {
+        get { return (UserDefaults.standard.dictionary(forKey: "ignoredSummary") as? [String: String]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "ignoredSummary") }
+    }
+    private func sig(_ c: Conversation) -> String { return "\(c.lastText)|\(Int(c.lastDate.timeIntervalSince1970))" }
+
+    func ignoreSummaryItem(_ item: SummaryItem) {
+        if let c = all.first(where: { $0.id == item.convID }) {
+            var m = ignoredSummary; m[c.id] = sig(c); ignoredSummary = m
+        }
+        if var s = summary {
+            s.items.removeAll { $0.id == item.id }
+            if s.items.isEmpty { s.overview = "Nič nečaká na tvoju odpoveď. 🎉" }
+            summary = s
+        }
+    }
+
     func runSummary() {
         let cats = CategoryStore.shared
+        let ign = ignoredSummary
         let list = Array(all.filter { c in
             guard c.needsReply else { return false }
+            if let g = ign[c.id], g == sig(c) { return false }
             if let cat = cats.category(for: c) {
                 if !cat.inSummary { return false }
                 if cat.locked && cats.isConcealed(c) { return false }
